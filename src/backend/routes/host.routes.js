@@ -168,7 +168,8 @@ export async function hostRoutes(fastify) {
           type: 'object',
           additionalProperties: false,
           properties: {
-            tail: { type: 'integer', minimum: 10, maximum: 1000 }
+            tail: { type: 'integer', minimum: 10, maximum: 1000 },
+            silent: { type: 'integer', enum: [0, 1] }
           }
         }
       }

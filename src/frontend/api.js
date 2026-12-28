@@ -112,9 +112,9 @@ export const api = {
     request(
       `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/inspect`
     ),
-  getHostContainerLogs: (hostId, containerId, tail = 150) =>
+  getHostContainerLogs: (hostId, containerId, tail = 150, silent = false) =>
     request(
-      `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/logs?tail=${tail}`
+      `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/logs?tail=${tail}${silent ? '&silent=1' : ''}`
     ),
   getHostContainerStats: (hostId, containerId) =>
     request(

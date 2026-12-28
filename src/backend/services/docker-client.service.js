@@ -1,5 +1,6 @@
 // ESM
 import http from 'node:http';
+import os from 'node:os';
 
 function formatBytesToGb(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 GB';
@@ -185,17 +186,17 @@ export async function inspectDockerContainer(hostRecord, containerId, timeoutMs 
     propagation: m.Propagation || 'rprivate'
   }));
 
-  const ports = [];
+  const portSet = new Set();
   for (const [containerPort, bindings] of Object.entries(data.NetworkSettings?.Ports || {})) {
     if (Array.isArray(bindings) && bindings.length > 0) {
       for (const b of bindings) {
-        const hostIp = b.HostIp || '0.0.0.0';
-        ports.push(`${hostIp}:${b.HostPort} → ${containerPort}`);
+        portSet.add(`${b.HostPort} → ${containerPort}`);
       }
     } else {
-      ports.push(containerPort);
+      portSet.add(containerPort);
     }
   }
+  const ports = Array.from(portSet);
 
   const hostConfig = data.HostConfig || {};
   const healthConfig = data.Config?.Healthcheck || null;
@@ -594,7 +595,25 @@ export async function execDockerContainerCommand(
 }
 
 export async function recreateDockerContainer(hostRecord, containerId, payload) {
+  const selfShortId = os.hostname();
+  if (selfShortId && String(containerId).startsWith(selfShortId)) {
+    throw new Error(
+      'No puedes recrear el propio contenedor de otter-manager-dock desde sí mismo (se detendría a mitad del proceso). Usa docker compose up -d en el host.'
+    );
+  }
+
   const safeOldId = encodeURIComponent(containerId);
+
+  // Enforce that the container must be stopped before editing
+  const currentRes = await dockerRequest(hostRecord, {
+    method: 'GET',
+    path: `/containers/${safeOldId}/json`,
+    timeoutMs: 5000
+  });
+  const currentData = JSON.parse(currentRes.body);
+  if (currentData?.State?.Running) {
+    throw new Error('El contenedor debe estar detenido antes de editarlo.');
+  }
 
   if (payload.pullImage && payload.image) {
     await dockerRequest(hostRecord, {
@@ -602,17 +621,6 @@ export async function recreateDockerContainer(hostRecord, containerId, payload) 
       path: `/images/create?fromImage=${encodeURIComponent(payload.image)}`,
       timeoutMs: 60000
     });
-  }
-
-  // Stop & remove existing container
-  try {
-    await dockerRequest(hostRecord, {
-      method: 'POST',
-      path: `/containers/${safeOldId}/stop`,
-      timeoutMs: 10000
-    });
-  } catch {
-    // Container may already be stopped
   }
 
   await dockerRequest(hostRecord, {

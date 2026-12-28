@@ -35,7 +35,7 @@ export const translations = {
       hosts: 'Hosts Docker',
       containers: 'Contenedores',
       users: 'Usuarios (SQLite)',
-      tools: 'Herramientas',
+      tools: 'Archivos Log Docker',
       settings: 'Configuración',
       openMenu: 'Abrir menú',
       closeMenu: 'Cerrar menú'
@@ -163,8 +163,8 @@ export const translations = {
       viewHostLogs: 'Ver logs de health'
     },
     tools: {
-      title: 'Herramientas y Logs',
-      subtitle: 'Auditoría, logs rotativos diarios (app, cron, health) y utilidades del sistema'
+      title: 'Archivos Log Docker',
+      subtitle: 'Auditoría y logs rotativos diarios (app, cron, docker, health)'
     },
     inspector: {
       title: 'Detalles del contenedor:',
@@ -210,6 +210,29 @@ export const translations = {
       disabled: 'Deshabilitado',
       yes: 'Sí',
       no: 'No',
+      editor: {
+        basicSettings: 'Configuración básica',
+        containerName: 'Nombre del contenedor',
+        image: 'Imagen',
+        command: 'Comando (opcional)',
+        entrypoint: 'Entrypoint (opcional)',
+        restartPolicy: 'Política de reinicio',
+        networkMode: 'Modo de red',
+        workingDir: 'Directorio de trabajo',
+        pullImage: 'Descargar imagen antes',
+        startAfter: 'Iniciar tras actualizar',
+        portMappings: 'Mapeo de puertos',
+        volumeMappings: 'Mapeo de volúmenes',
+        envVars: 'Variables de entorno',
+        resourcesSecurity: 'Recursos y Seguridad',
+        memoryLimit: 'Límite de memoria (MB)',
+        cpusLimit: 'Límite de CPUs',
+        privileged: 'Privilegiado',
+        add: 'Agregar',
+        updating: 'Actualizando...',
+        updateBtn: 'Actualizar contenedor',
+        mustBeStopped: 'El contenedor debe estar detenido para poder editarlo.'
+      },
       fields: {
         containerId: 'ID del Contenedor',
         image: 'Imagen',
@@ -284,7 +307,7 @@ export const translations = {
       hosts: 'Docker Hosts',
       containers: 'Containers',
       users: 'Users (SQLite)',
-      tools: 'Tools',
+      tools: 'Docker Log Files',
       settings: 'Settings',
       openMenu: 'Open menu',
       closeMenu: 'Close menu'
@@ -412,8 +435,8 @@ export const translations = {
       viewHostLogs: 'View health logs'
     },
     tools: {
-      title: 'Tools & Logs',
-      subtitle: 'Audit trail, daily rotating logs (app, cron, health), and system utilities'
+      title: 'Docker Log Files',
+      subtitle: 'Audit trail and daily rotating logs (app, cron, docker, health)'
     },
     inspector: {
       title: 'Container details:',
@@ -459,6 +482,29 @@ export const translations = {
       disabled: 'Disabled',
       yes: 'Yes',
       no: 'No',
+      editor: {
+        basicSettings: 'Basic settings',
+        containerName: 'Container name',
+        image: 'Image',
+        command: 'Command (optional)',
+        entrypoint: 'Entrypoint (optional)',
+        restartPolicy: 'Restart policy',
+        networkMode: 'Network mode',
+        workingDir: 'Working Dir',
+        pullImage: 'Pull image before update',
+        startAfter: 'Start after update',
+        portMappings: 'Port mappings',
+        volumeMappings: 'Volume mappings',
+        envVars: 'Environment variables',
+        resourcesSecurity: 'Resources & Security',
+        memoryLimit: 'Memory limit (MB)',
+        cpusLimit: 'CPUs limit',
+        privileged: 'Privileged',
+        add: 'Add',
+        updating: 'Updating...',
+        updateBtn: 'Update container',
+        mustBeStopped: 'The container must be stopped before editing.'
+      },
       fields: {
         containerId: 'Container ID',
         image: 'Image',

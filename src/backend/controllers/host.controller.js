@@ -198,22 +198,24 @@ export function createHostController(hostService) {
 
     async containerLogs(request, reply) {
       const { id, containerId } = request.params;
-      const { tail } = request.query;
+      const { tail, silent } = request.query;
       try {
         const result = await hostService.getHostContainerLogs(id, containerId, tail);
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
         }
-        const endpoint = `${result.host.protocol}://${result.host.host}${result.host.port ? `:${result.host.port}` : ''}`;
-        request.server.dockerLogService?.writeAction({
-          level: 'info',
-          action: 'CONTAINER_LOGS',
-          user: request.user?.email,
-          hostName: result.host.name,
-          endpoint,
-          containerId,
-          message: `Consulta de logs del contenedor ${containerId.slice(0, 12)} (${endpoint})`
-        });
+        if (!silent) {
+          const endpoint = `${result.host.protocol}://${result.host.host}${result.host.port ? `:${result.host.port}` : ''}`;
+          request.server.dockerLogService?.writeAction({
+            level: 'info',
+            action: 'CONTAINER_LOGS',
+            user: request.user?.email,
+            hostName: result.host.name,
+            endpoint,
+            containerId,
+            message: `Abrió logs del contenedor ${containerId.slice(0, 12)} (tail=${tail || 150}) desde ${request.ip}`
+          });
+        }
         return reply.code(200).send({ data: result.lines });
       } catch (err) {
         return reply.code(502).send({ error: err.message });

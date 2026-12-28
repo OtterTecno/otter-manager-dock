@@ -1368,11 +1368,11 @@ export function AdminDashboard({ user }) {
                                   <div className="inline-flex items-center justify-end gap-2.5">
                                     <button
                                       type="button"
-                                      onClick={() => handleToggleInspectContainer(c, 'logs')}
-                                      title={t('containers.inspect')}
-                                      aria-label={t('containers.inspect')}
+                                      onClick={() => handleToggleInspectContainer(c, 'overview')}
+                                      title={t('inspector.tabs.overview')}
+                                      aria-label={t('inspector.tabs.overview')}
                                       className={`p-1 transition cursor-pointer ${
-                                        isInspected && inspectedContainer.tab !== 'edit'
+                                        isInspected && inspectedContainer.tab === 'overview'
                                           ? 'text-yellow-500'
                                           : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400'
                                       }`}
@@ -1381,13 +1381,53 @@ export function AdminDashboard({ user }) {
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => handleToggleInspectContainer(c, 'edit')}
-                                      title={t('inspector.tabs.edit')}
-                                      aria-label={t('inspector.tabs.edit')}
+                                      onClick={() => handleToggleInspectContainer(c, 'logs')}
+                                      title={t('inspector.tabs.logs')}
+                                      aria-label={t('inspector.tabs.logs')}
                                       className={`p-1 transition cursor-pointer ${
-                                        isInspected && inspectedContainer.tab === 'edit'
+                                        isInspected && inspectedContainer.tab === 'logs'
                                           ? 'text-yellow-500'
                                           : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400'
+                                      }`}
+                                    >
+                                      <FileTextIcon className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={c.status !== 'running'}
+                                      onClick={() => handleToggleInspectContainer(c, 'console')}
+                                      title={
+                                        c.status !== 'running'
+                                          ? t('inspector.consoleStopped')
+                                          : t('inspector.tabs.console')
+                                      }
+                                      aria-label={t('inspector.tabs.console')}
+                                      className={`p-1 transition ${
+                                        c.status !== 'running'
+                                          ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
+                                          : isInspected && inspectedContainer.tab === 'console'
+                                            ? 'text-yellow-500 cursor-pointer'
+                                            : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400 cursor-pointer'
+                                      }`}
+                                    >
+                                      <TerminalIcon className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={c.status === 'running'}
+                                      onClick={() => handleToggleInspectContainer(c, 'edit')}
+                                      title={
+                                        c.status === 'running'
+                                          ? t('inspector.editor.mustBeStopped')
+                                          : t('inspector.tabs.edit')
+                                      }
+                                      aria-label={t('inspector.tabs.edit')}
+                                      className={`p-1 transition ${
+                                        c.status === 'running'
+                                          ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
+                                          : isInspected && inspectedContainer.tab === 'edit'
+                                            ? 'text-yellow-500 cursor-pointer'
+                                            : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400 cursor-pointer'
                                       }`}
                                     >
                                       <EditIcon className="w-4 h-4" />
@@ -1795,9 +1835,19 @@ export function AdminDashboard({ user }) {
                                             >
                                               {entry.level || 'info'}
                                             </span>
-                                            {(entry.hostName || entry.jobName || entry.action) && (
+                                            {entry.action && (
+                                              <span className="px-1.5 py-0.5 rounded bg-yellow-400/20 text-yellow-300 font-bold text-[10px]">
+                                                {entry.action}
+                                              </span>
+                                            )}
+                                            {(entry.hostName || entry.jobName) && (
                                               <span className="text-yellow-300 font-bold">
-                                                {entry.hostName || entry.jobName || entry.action}
+                                                {entry.hostName || entry.jobName}
+                                              </span>
+                                            )}
+                                            {entry.containerId && (
+                                              <span className="text-violet-300 font-mono text-[10px]">
+                                                #{entry.containerId}
                                               </span>
                                             )}
                                             {entry.user && (

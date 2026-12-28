@@ -337,7 +337,7 @@ export function ContainerInspector({
       if (!silent) setLogsLoading(true);
       setLogsError('');
       try {
-        const res = await api.getHostContainerLogs(hostId, details.id, 200);
+        const res = await api.getHostContainerLogs(hostId, details.id, 200, silent);
         setLogs(res.data || []);
       } catch (err) {
         setLogsError(err.message || 'No se pudieron cargar los logs');
