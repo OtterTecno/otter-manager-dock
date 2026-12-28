@@ -1,5 +1,12 @@
 // ESM
-import { fetchDockerHostInfo } from './docker-client.service.js';
+import {
+  fetchDockerHostInfo,
+  fetchDockerContainers,
+  inspectDockerContainer,
+  fetchDockerContainerLogs,
+  runDockerContainerAction,
+  removeDockerContainer
+} from './docker-client.service.js';
 
 export class HostService {
   constructor(hostRepository, healthLogService) {
@@ -87,5 +94,62 @@ export class HostService {
 
   async deleteHost(id) {
     return this.hostRepository.delete(id);
+  }
+
+  async listHostContainers(hostId, { status = 'all', search = '' } = {}) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+
+    let items = await fetchDockerContainers(host);
+    const total = items.length;
+    const running = items.filter((c) => c.status === 'running').length;
+    const stopped = total - running;
+
+    if (status && status !== 'all') {
+      items = items.filter((c) => c.status === status);
+    }
+    if (search) {
+      const q = search.toLowerCase();
+      items = items.filter(
+        (c) =>
+          c.name.toLowerCase().includes(q) ||
+          c.image.toLowerCase().includes(q) ||
+          c.shortId.toLowerCase().includes(q)
+      );
+    }
+
+    return {
+      host,
+      containers: items,
+      stats: { total, running, stopped }
+    };
+  }
+
+  async containerAction(hostId, containerId, action) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    await runDockerContainerAction(host, containerId, action);
+    return { host, ok: true };
+  }
+
+  async deleteHostContainer(hostId, containerId) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    await removeDockerContainer(host, containerId);
+    return { host, ok: true };
+  }
+
+  async inspectHostContainer(hostId, containerId) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    const details = await inspectDockerContainer(host, containerId);
+    return { host, details };
+  }
+
+  async getHostContainerLogs(hostId, containerId, tail = 150) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    const lines = await fetchDockerContainerLogs(host, containerId, tail);
+    return { host, lines };
   }
 }

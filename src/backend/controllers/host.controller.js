@@ -64,6 +64,99 @@ export function createHostController(hostService) {
       });
       request.server.wsHub?.broadcastHostsState();
       return reply.code(200).send({ ok: true });
+    },
+
+    async listContainers(request, reply) {
+      try {
+        const result = await hostService.listHostContainers(request.params.id, request.query);
+        if (!result) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        return reply.code(200).send({
+          host: result.host,
+          data: result.containers,
+          stats: result.stats
+        });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async containerAction(request, reply) {
+      const { id, containerId } = request.params;
+      const { action } = request.body;
+      try {
+        const result = await hostService.containerAction(id, containerId, action);
+        if (!result) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        request.server.auditLogService?.writeAudit({
+          level: action === 'stop' ? 'warn' : 'info',
+          action: `CONTAINER_${action.toUpperCase()}`,
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host ${result.host.name}: contenedor ${containerId.slice(0, 12)} -> ${action}`
+        });
+        request.server.wsHub?.broadcastHostsState();
+        return reply.code(200).send({ ok: true });
+      } catch (err) {
+        request.server.auditLogService?.writeAudit({
+          level: 'error',
+          action: 'CONTAINER_ACTION_ERROR',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Error en contenedor ${containerId.slice(0, 12)} (${action}): ${err.message}`
+        });
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async removeContainer(request, reply) {
+      const { id, containerId } = request.params;
+      try {
+        const result = await hostService.deleteHostContainer(id, containerId);
+        if (!result) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        request.server.auditLogService?.writeAudit({
+          level: 'warn',
+          action: 'CONTAINER_DELETE',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host ${result.host.name}: contenedor eliminado ${containerId.slice(0, 12)}`
+        });
+        request.server.wsHub?.broadcastHostsState();
+        return reply.code(200).send({ ok: true });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async inspectContainer(request, reply) {
+      const { id, containerId } = request.params;
+      try {
+        const result = await hostService.inspectHostContainer(id, containerId);
+        if (!result) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        return reply.code(200).send({ data: result.details });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async containerLogs(request, reply) {
+      const { id, containerId } = request.params;
+      const { tail } = request.query;
+      try {
+        const result = await hostService.getHostContainerLogs(id, containerId, tail);
+        if (!result) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        return reply.code(200).send({ data: result.lines });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
     }
   };
 }

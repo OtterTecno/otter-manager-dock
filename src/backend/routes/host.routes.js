@@ -68,4 +68,111 @@ export async function hostRoutes(fastify) {
     },
     controller.remove
   );
+
+  fastify.get(
+    '/:id/containers',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' }
+          }
+        },
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            status: { type: 'string', enum: ['all', 'running', 'stopped'] },
+            search: { type: 'string', maxLength: 100 }
+          }
+        }
+      }
+    },
+    controller.listContainers
+  );
+
+  fastify.post(
+    '/:id/containers/:containerId/action',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'containerId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            containerId: { type: 'string', minLength: 3, maxLength: 128, pattern: '^[a-zA-Z0-9._-]+$' }
+          }
+        },
+        body: {
+          type: 'object',
+          required: ['action'],
+          additionalProperties: false,
+          properties: {
+            action: { type: 'string', enum: ['start', 'stop', 'restart'] }
+          }
+        }
+      }
+    },
+    controller.containerAction
+  );
+
+  fastify.delete(
+    '/:id/containers/:containerId',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'containerId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            containerId: { type: 'string', minLength: 3, maxLength: 128, pattern: '^[a-zA-Z0-9._-]+$' }
+          }
+        }
+      }
+    },
+    controller.removeContainer
+  );
+
+  fastify.get(
+    '/:id/containers/:containerId/inspect',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'containerId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            containerId: { type: 'string', minLength: 3, maxLength: 128, pattern: '^[a-zA-Z0-9._-]+$' }
+          }
+        }
+      }
+    },
+    controller.inspectContainer
+  );
+
+  fastify.get(
+    '/:id/containers/:containerId/logs',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'containerId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            containerId: { type: 'string', minLength: 3, maxLength: 128, pattern: '^[a-zA-Z0-9._-]+$' }
+          }
+        },
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            tail: { type: 'integer', minimum: 10, maximum: 1000 }
+          }
+        }
+      }
+    },
+    controller.containerLogs
+  );
 }

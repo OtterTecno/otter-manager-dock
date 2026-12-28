@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { api, clearCsrfToken } from '../api.js';
 import { useI18n, LanguageSwitcher } from '../i18n/I18nContext.jsx';
 import { ThemeToggle } from '../theme/ThemeContext.jsx';
+import { ContainerInspector } from './ContainerInspector.jsx';
 import {
   ServerIcon,
   CubeIcon,
@@ -19,7 +20,8 @@ import {
   HelpCircleIcon,
   SettingsIcon,
   RefreshIcon,
-  FileTextIcon
+  FileTextIcon,
+  EyeIcon
 } from './Icons.jsx';
 
 function FieldLabel({ label, required = false, help }) {
@@ -61,6 +63,7 @@ export function AdminDashboard({ user }) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState('hosts');
   const [hosts, setHosts] = useState([]);
+  const [selectedHostId, setSelectedHostId] = useState('');
   const [wsConnected, setWsConnected] = useState(false);
   const [jobs, setJobs] = useState([]);
   const [jobIntervals, setJobIntervals] = useState({});
@@ -99,6 +102,12 @@ export function AdminDashboard({ user }) {
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [inspectedContainer, setInspectedContainer] = useState({
+    id: '',
+    tab: 'logs',
+    details: null,
+    loading: false
+  });
   const [newForm, setNewForm] = useState({
     name: '',
     image: 'node:24-alpine',
@@ -120,21 +129,42 @@ export function AdminDashboard({ user }) {
     setLoading(true);
     setError('');
     try {
-      const [hostsRes, listRes, statsRes, usersRes, jobsRes, logFilesRes] = await Promise.all([
+      const [hostsRes, usersRes, jobsRes, logFilesRes] = await Promise.all([
         api.getHosts(),
-        api.getContainers({ status: statusFilter, search }),
-        api.getStats(),
         api.getUsers(),
         api.getJobs(),
         api.getLogFiles()
       ]);
-      setHosts(hostsRes.data || []);
-      setContainers(listRes.data || []);
-      setStats(statsRes.data || { total: 0, running: 0, stopped: 0, nodeVersion: '' });
+      const fetchedHosts = hostsRes.data || [];
+      setHosts(fetchedHosts);
       setUsers(usersRes.data || []);
       setLogFiles(logFilesRes.data || []);
       if (logFilesRes.retentionDays !== undefined) {
         setLogRetentionDays(String(logFilesRes.retentionDays));
+      }
+
+      const activeHostId =
+        selectedHostId && fetchedHosts.some((h) => h.id === selectedHostId)
+          ? selectedHostId
+          : fetchedHosts.find((h) => h.status === 'connected')?.id || fetchedHosts[0]?.id || '';
+
+      if (activeHostId !== selectedHostId) {
+        setSelectedHostId(activeHostId);
+      }
+
+      const activeHost = fetchedHosts.find((h) => h.id === activeHostId);
+      if (activeHost && activeHost.status === 'connected') {
+        try {
+          const cRes = await api.getHostContainers(activeHost.id, { status: statusFilter, search });
+          setContainers(cRes.data || []);
+          setStats((prev) => ({ ...prev, ...(cRes.stats || { total: 0, running: 0, stopped: 0 }) }));
+        } catch {
+          setContainers([]);
+          setStats((prev) => ({ ...prev, total: 0, running: 0, stopped: 0 }));
+        }
+      } else {
+        setContainers([]);
+        setStats((prev) => ({ ...prev, total: 0, running: 0, stopped: 0 }));
       }
       const fetchedJobs = jobsRes.data || [];
       setJobs(fetchedJobs);
@@ -152,7 +182,7 @@ export function AdminDashboard({ user }) {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, search]);
+  }, [statusFilter, search, selectedHostId]);
 
   useEffect(() => {
     loadData();
@@ -259,8 +289,9 @@ export function AdminDashboard({ user }) {
   }
 
   async function handleAction(id, action) {
+    if (!selectedHostId) return;
     try {
-      await api.containerAction(id, action);
+      await api.hostContainerAction(selectedHostId, id, action);
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -286,12 +317,33 @@ export function AdminDashboard({ user }) {
   }
 
   async function handleConfirmDelete() {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !selectedHostId) return;
     try {
-      await api.deleteContainer(deleteTarget.id);
+      await api.deleteHostContainer(selectedHostId, deleteTarget.id);
       setDeleteTarget(null);
       await loadData();
     } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleToggleInspectContainer(container, targetTab = 'logs') {
+    if (!selectedHostId) return;
+    if (inspectedContainer.id === container.id) {
+      setInspectedContainer({ id: '', tab: 'logs', details: null, loading: false });
+      return;
+    }
+    setInspectedContainer({ id: container.id, tab: targetTab, details: null, loading: true });
+    try {
+      const res = await api.inspectHostContainer(selectedHostId, container.id);
+      setInspectedContainer({
+        id: container.id,
+        tab: targetTab,
+        details: res.data,
+        loading: false
+      });
+    } catch (err) {
+      setInspectedContainer({ id: '', tab: 'logs', details: null, loading: false });
       setError(err.message);
     }
   }
@@ -664,7 +716,7 @@ export function AdminDashboard({ user }) {
           </div>
         </header>
 
-        <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 max-w-6xl w-full mx-auto">
+        <div className="p-4 sm:p-5 space-y-4 sm:space-y-5 w-full">
           {error && (
             <div className="rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
               <span className="break-words">{error}</span>
@@ -745,7 +797,7 @@ export function AdminDashboard({ user }) {
                   </button>
                 </section>
               ) : (
-                <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                   {hosts.map((h) => (
                     <div
                       key={h.id}
@@ -892,6 +944,20 @@ export function AdminDashboard({ user }) {
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
+                          {h.status === 'connected' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedHostId(h.id);
+                                setActiveTab('containers');
+                              }}
+                              title={t('hosts.viewContainers')}
+                              aria-label={t('hosts.viewContainers')}
+                              className="w-9 h-9 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 inline-flex items-center justify-center transition cursor-pointer"
+                            >
+                              <CubeIcon className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleOpenHostLogs(h)}
@@ -940,6 +1006,35 @@ export function AdminDashboard({ user }) {
             </>
           ) : activeTab === 'containers' ? (
             <>
+              {/* Host Selector Bar */}
+              <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center shrink-0">
+                    <ServerIcon className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      {t('containers.selectHostLabel')}
+                    </p>
+                  </div>
+                </div>
+                <select
+                  value={selectedHostId}
+                  onChange={(e) => setSelectedHostId(e.target.value)}
+                  className="sm:w-80 rounded-xl border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                >
+                  {hosts.length === 0 ? (
+                    <option value="">{t('hosts.emptyTitle')}</option>
+                  ) : (
+                    hosts.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.name} ({h.status === 'connected' ? t('hosts.healthy') : t('hosts.unhealthy')})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </section>
+
               <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                 <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex items-center justify-between">
                   <div>
@@ -1053,49 +1148,92 @@ export function AdminDashboard({ user }) {
                       <div className="grid grid-cols-2 gap-2 text-xs bg-yellow-50/60 dark:bg-slate-800 rounded-xl p-2.5">
                         <div>
                           <span className="text-slate-500 dark:text-slate-400 block">
-                            {t('containers.colPorts')}
+                            {t('containers.colIp')}
                           </span>
                           <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                            {c.ports}
+                            {c.ip || '—'}
                           </span>
                         </div>
                         <div>
                           <span className="text-slate-500 dark:text-slate-400 block">
-                            {t('common.environment')}
+                            {t('containers.colStack')}
                           </span>
-                          <span className="capitalize font-semibold text-slate-800 dark:text-slate-200">
-                            {c.environment}
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            {c.stack || t('containers.noStack')}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 dark:text-slate-400 block">
+                            {t('containers.colUptime')}
+                          </span>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            {c.uptime || c.statusText}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 dark:text-slate-400 block">
+                            {t('containers.colPorts')}
+                          </span>
+                          <span className="font-mono font-semibold text-slate-800 dark:text-slate-200 truncate block">
+                            {c.ports}
                           </span>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div className="flex items-center justify-end gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleInspectContainer(c)}
+                          title={t('containers.inspect')}
+                          aria-label={t('containers.inspect')}
+                          className={`p-1 transition cursor-pointer ${
+                            inspectedContainer.id === c.id
+                              ? 'text-yellow-500'
+                              : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500'
+                          }`}
+                        >
+                          <EyeIcon className="w-4 h-4" />
+                        </button>
                         {c.status === 'running' ? (
-                          <button
-                            type="button"
-                            onClick={() => handleAction(c.id, 'stop')}
-                            className="py-2 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <StopIcon className="w-3 h-3" />
-                            {t('containers.stop')}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleAction(c.id, 'restart')}
+                              title="Restart"
+                              aria-label="Restart"
+                              className="p-1 text-slate-600 dark:text-slate-300 hover:text-yellow-500 dark:hover:text-yellow-400 transition cursor-pointer"
+                            >
+                              <RefreshIcon className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleAction(c.id, 'stop')}
+                              title={t('containers.stop')}
+                              aria-label={t('containers.stop')}
+                              className="p-1 text-amber-600 dark:text-yellow-400 hover:text-amber-700 dark:hover:text-yellow-300 transition cursor-pointer"
+                            >
+                              <StopIcon className="w-4 h-4" />
+                            </button>
+                          </>
                         ) : (
                           <button
                             type="button"
                             onClick={() => handleAction(c.id, 'start')}
-                            className="py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            title={t('containers.start')}
+                            aria-label={t('containers.start')}
+                            className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition cursor-pointer"
                           >
-                            <PlayIcon className="w-3 h-3" />
-                            {t('containers.start')}
+                            <PlayIcon className="w-4 h-4" />
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(c)}
-                          className="py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          title={t('common.delete')}
+                          aria-label={t('common.delete')}
+                          className="p-1 text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 transition cursor-pointer"
                         >
-                          <TrashIcon className="w-3.5 h-3.5" />
-                          {t('common.delete')}
+                          <TrashIcon className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
@@ -1108,93 +1246,172 @@ export function AdminDashboard({ user }) {
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-200 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
-                        <th className="px-5 py-3.5">{t('containers.colName')}</th>
-                        <th className="px-5 py-3.5">{t('containers.colImage')}</th>
-                        <th className="px-5 py-3.5">{t('common.status')}</th>
-                        <th className="px-5 py-3.5">{t('containers.colPorts')}</th>
-                        <th className="px-5 py-3.5">{t('common.environment')}</th>
-                        <th className="px-5 py-3.5 text-right">{t('common.actions')}</th>
+                        <th className="px-3.5 py-3">{t('containers.colName')}</th>
+                        <th className="px-3.5 py-3">{t('containers.colImage')}</th>
+                        <th className="px-3.5 py-3">{t('common.status')}</th>
+                        <th className="px-3.5 py-3">{t('containers.colIp')}</th>
+                        <th className="px-3.5 py-3">{t('containers.colUptime')}</th>
+                        <th className="px-3.5 py-3">{t('containers.colStack')}</th>
+                        <th className="px-3.5 py-3">{t('containers.colPorts')}</th>
+                        <th className="px-3.5 py-3 text-right">{t('common.actions')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 text-sm">
                       {loading ? (
                         <tr>
-                          <td colSpan="6" className="px-5 py-8 text-center text-slate-500">
+                          <td colSpan="8" className="px-4 py-8 text-center text-slate-500">
                             {t('containers.loading')}
                           </td>
                         </tr>
                       ) : containers.length === 0 ? (
                         <tr>
-                          <td colSpan="6" className="px-5 py-8 text-center text-slate-500">
+                          <td colSpan="8" className="px-4 py-8 text-center text-slate-500">
                             {t('containers.empty')}
                           </td>
                         </tr>
                       ) : (
-                        containers.map((c) => (
-                          <tr
-                            key={c.id}
-                            className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/50 transition"
-                          >
-                            <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
-                              <span className="inline-flex items-center gap-2">
-                                <CubeIcon className="w-4 h-4 text-yellow-500" />
-                                {c.name}
-                              </span>
-                            </td>
-                            <td className="px-5 py-3.5 font-mono text-xs text-slate-600 dark:text-slate-300">
-                              {c.image}
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${c.status === 'running'
-                                  ? 'bg-yellow-400 text-slate-900'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                                  }`}
-                              >
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full ${c.status === 'running' ? 'bg-slate-900' : 'bg-slate-400'
+                        containers.map((c) => {
+                          const isInspected = inspectedContainer.id === c.id;
+                          return (
+                            <React.Fragment key={c.id}>
+                              <tr className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/50 transition">
+                                <td className="px-3.5 py-2.5 font-semibold text-slate-900 dark:text-white max-w-[200px]">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <CubeIcon className="w-4 h-4 text-yellow-500 shrink-0" />
+                                    <span className="truncate" title={c.name}>
+                                      {c.name}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="px-3.5 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-300 max-w-[200px]">
+                                  <span className="block truncate" title={c.image}>
+                                    {c.image}
+                                  </span>
+                                </td>
+                                <td className="px-3.5 py-2.5 whitespace-nowrap">
+                                  <span
+                                    title={c.statusText || c.status}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
+                                      c.status === 'running'
+                                        ? 'bg-yellow-400 text-slate-900'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                                     }`}
-                                />
-                                {c.status}
-                              </span>
-                            </td>
-                            <td className="px-5 py-3.5 font-mono text-xs text-slate-600 dark:text-slate-300">
-                              {c.ports}
-                            </td>
-                            <td className="px-5 py-3.5 text-xs capitalize text-slate-700 dark:text-slate-300">
-                              {c.environment}
-                            </td>
-                            <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
-                              {c.status === 'running' ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleAction(c.id, 'stop')}
-                                  className="px-3 py-1.5 rounded-lg bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  <StopIcon className="w-3 h-3" />
-                                  {t('containers.stop')}
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleAction(c.id, 'start')}
-                                  className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  <PlayIcon className="w-3 h-3" />
-                                  {t('containers.start')}
-                                </button>
+                                  >
+                                    {c.status === 'running' ? (
+                                      <PlayIcon className="w-2.5 h-2.5" />
+                                    ) : (
+                                      <StopIcon className="w-2.5 h-2.5" />
+                                    )}
+                                    {c.status}
+                                  </span>
+                                </td>
+                                <td className="px-3.5 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                  {c.ip || '—'}
+                                </td>
+                                <td className="px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300 max-w-[160px]">
+                                  <span className="block truncate" title={c.uptime || c.statusText}>
+                                    {c.uptime || c.statusText}
+                                  </span>
+                                </td>
+                                <td className="px-3.5 py-2.5 text-xs whitespace-nowrap">
+                                  {c.stack ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300 font-semibold">
+                                      {c.stack}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400">—</span>
+                                  )}
+                                </td>
+                                <td className="px-3.5 py-2.5 font-mono text-xs text-slate-600 dark:text-slate-300 max-w-[160px]">
+                                  <span className="block truncate" title={c.ports}>
+                                    {c.ports}
+                                  </span>
+                                </td>
+                                <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center justify-end gap-2.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleInspectContainer(c, 'logs')}
+                                      title={t('containers.inspect')}
+                                      aria-label={t('containers.inspect')}
+                                      className={`p-1 transition cursor-pointer ${
+                                        isInspected
+                                          ? 'text-yellow-500'
+                                          : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400'
+                                      }`}
+                                    >
+                                      <EyeIcon className="w-4 h-4" />
+                                    </button>
+                                    {c.status === 'running' ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAction(c.id, 'restart')}
+                                          title="Restart"
+                                          aria-label="Restart"
+                                          className="p-1 text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400 transition cursor-pointer"
+                                        >
+                                          <RefreshIcon className="w-4 h-4" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAction(c.id, 'stop')}
+                                          title={t('containers.stop')}
+                                          aria-label={t('containers.stop')}
+                                          className="p-1 text-amber-600 dark:text-yellow-400 hover:text-amber-700 dark:hover:text-yellow-300 transition cursor-pointer"
+                                        >
+                                          <StopIcon className="w-3.5 h-3.5" />
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAction(c.id, 'start')}
+                                        title={t('containers.start')}
+                                        aria-label={t('containers.start')}
+                                        className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition cursor-pointer"
+                                      >
+                                        <PlayIcon className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeleteTarget(c)}
+                                      title={t('common.delete')}
+                                      aria-label={t('common.delete')}
+                                      className="p-1 text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 transition cursor-pointer"
+                                    >
+                                      <TrashIcon className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                              {isInspected && (
+                                <tr>
+                                  <td
+                                    colSpan="8"
+                                    className="p-3 bg-yellow-50/40 dark:bg-slate-950/60 border-t border-yellow-100 dark:border-slate-800"
+                                  >
+                                    <ContainerInspector
+                                      hostId={selectedHostId}
+                                      details={inspectedContainer.details}
+                                      loading={inspectedContainer.loading}
+                                      initialTab={inspectedContainer.tab}
+                                      onClose={() =>
+                                        setInspectedContainer({
+                                          id: '',
+                                          tab: 'overview',
+                                          details: null,
+                                          loading: false
+                                        })
+                                      }
+                                    />
+                                  </td>
+                                </tr>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(c)}
-                                className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <TrashIcon className="w-3.5 h-3.5" />
-                                {t('common.delete')}
-                              </button>
-                            </td>
-                          </tr>
-                        ))
+                            </React.Fragment>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>

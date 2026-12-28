@@ -86,6 +86,36 @@ export const api = {
     request(`/api/hosts/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     }),
+  getHostContainers: (hostId, params = {}) => {
+    const query = new URLSearchParams();
+    if (params.status && params.status !== 'all') query.set('status', params.status);
+    if (params.search) query.set('search', params.search);
+    const qs = query.toString();
+    return request(`/api/hosts/${encodeURIComponent(hostId)}/containers${qs ? `?${qs}` : ''}`);
+  },
+  hostContainerAction: (hostId, containerId, action) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/action`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ action })
+      }
+    ),
+  deleteHostContainer: (hostId, containerId) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}`,
+      {
+        method: 'DELETE'
+      }
+    ),
+  inspectHostContainer: (hostId, containerId) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/inspect`
+    ),
+  getHostContainerLogs: (hostId, containerId, tail = 150) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/logs?tail=${tail}`
+    ),
   getJobs: () => request('/api/jobs'),
   updateJob: (id, payload) =>
     request(`/api/jobs/${encodeURIComponent(id)}`, {
