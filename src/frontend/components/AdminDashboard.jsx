@@ -3198,7 +3198,7 @@ export function AdminDashboard({ user }) {
               </section>
             </>
           ) : activeTab === 'settings' ? (
-            <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <section className="w-full space-y-4">
               {jobs.map((job) => (
                 <div
                   key={job.id}
