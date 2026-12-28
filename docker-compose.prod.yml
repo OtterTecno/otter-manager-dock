@@ -17,6 +17,7 @@ services:
       - "4001:4001"
     volumes:
       - otter_data:/app/config/db
+      - /var/run/docker.sock:/var/run/docker.sock
     restart: always
 
 volumes:

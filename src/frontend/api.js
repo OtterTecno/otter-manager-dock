@@ -10,7 +10,7 @@ export function clearCsrfToken() {
 
 async function request(path, options = {}) {
   const headers = {
-    'Content-Type': 'application/json',
+    ...(options.body ? { 'Content-Type': 'application/json' } : {}),
     ...(options.headers || {})
   };
 

@@ -1,6 +1,23 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { api, clearCsrfToken } from '../api.js';
 import { useI18n, LanguageSwitcher } from '../i18n/I18nContext.jsx';
+import { ThemeToggle } from '../theme/ThemeContext.jsx';
+import {
+  ServerIcon,
+  CubeIcon,
+  UsersIcon,
+  PlusIcon,
+  TrashIcon,
+  PlayIcon,
+  StopIcon,
+  LinkIcon,
+  UnlinkIcon,
+  SearchIcon,
+  LogoutIcon,
+  MenuIcon,
+  CloseIcon,
+  HelpCircleIcon
+} from './Icons.jsx';
 
 function FieldLabel({ label, required = false, help }) {
   const [open, setOpen] = useState(false);
@@ -8,7 +25,7 @@ function FieldLabel({ label, required = false, help }) {
   return (
     <div className="mb-1.5">
       <div className="flex items-center gap-1.5">
-        <label className="text-sm font-bold text-slate-700">
+        <label className="text-sm font-bold text-slate-700 dark:text-slate-200">
           {label}
           {required && <span className="text-red-500 ml-0.5">*</span>}
         </label>
@@ -19,17 +36,17 @@ function FieldLabel({ label, required = false, help }) {
             aria-expanded={open}
             aria-label={label}
             title={help}
-            className={`w-4 h-4 rounded-full text-[11px] font-black inline-flex items-center justify-center border transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-yellow-400 ${open
-              ? 'bg-yellow-400 text-slate-900 border-yellow-500'
-              : 'bg-yellow-100 hover:bg-yellow-300 text-slate-700 border-yellow-300'
+            className={`inline-flex items-center justify-center rounded-full transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-yellow-400 ${open
+              ? 'text-yellow-600 dark:text-yellow-400'
+              : 'text-slate-400 hover:text-yellow-600 dark:text-slate-400 dark:hover:text-yellow-400'
               }`}
           >
-            ?
+            <HelpCircleIcon className="w-4 h-4" />
           </button>
         )}
       </div>
       {help && open && (
-        <p className="mt-1.5 rounded-lg bg-yellow-50 border border-yellow-200 px-3 py-2 text-xs text-slate-700 leading-relaxed">
+        <p className="mt-1.5 rounded-lg bg-yellow-50 dark:bg-slate-800 border border-yellow-200 dark:border-slate-700 px-3 py-2 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
           {help}
         </p>
       )}
@@ -54,9 +71,9 @@ export function AdminDashboard({ user }) {
   const [deleteHostTarget, setDeleteHostTarget] = useState(null);
   const [newHostForm, setNewHostForm] = useState({
     name: '',
-    host: '',
-    protocol: 'tcp',
-    port: '2375',
+    host: '/var/run/docker.sock',
+    protocol: 'unix',
+    port: '',
     environment: 'local'
   });
 
@@ -121,9 +138,9 @@ export function AdminDashboard({ user }) {
       setShowCreateHostModal(false);
       setNewHostForm({
         name: '',
-        host: '',
-        protocol: 'tcp',
-        port: '2375',
+        host: '/var/run/docker.sock',
+        protocol: 'unix',
+        port: '',
         environment: 'local'
       });
       await loadData();
@@ -224,13 +241,19 @@ export function AdminDashboard({ user }) {
 
   const connectedHostsCount = hosts.filter((h) => h.status === 'connected').length;
 
+  const inputClass =
+    'w-full rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50/20 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white dark:focus:bg-slate-800 transition';
+
+  const selectClass =
+    'w-full rounded-xl border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400 transition';
+
   const sidebarContent = (
     <div className="flex flex-col justify-between h-full">
       <div>
-        <div className="p-5 sm:p-6 border-b border-yellow-200 bg-yellow-400 flex items-center justify-between">
+        <div className="p-5 sm:p-6 border-b border-yellow-200 dark:border-slate-800 bg-yellow-400 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-white text-yellow-600 font-black flex items-center justify-center shadow-sm">
-              O
+              <ServerIcon className="w-5 h-5" />
             </div>
             <div>
               <h1 className="font-bold text-slate-900 leading-tight">{t('appShortName')}</h1>
@@ -240,10 +263,10 @@ export function AdminDashboard({ user }) {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="md:hidden w-8 h-8 rounded-lg bg-white/80 text-slate-900 font-bold flex items-center justify-center cursor-pointer"
+            className="md:hidden w-8 h-8 rounded-lg bg-white/80 text-slate-900 flex items-center justify-center cursor-pointer"
             aria-label={t('nav.closeMenu')}
           >
-            ×
+            <CloseIcon className="w-4 h-4" />
           </button>
         </div>
 
@@ -254,13 +277,15 @@ export function AdminDashboard({ user }) {
               setActiveTab('hosts');
               setMobileMenuOpen(false);
             }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${
-              activeTab === 'hosts'
-                ? 'bg-yellow-100 text-slate-900'
-                : 'text-slate-600 hover:bg-yellow-50'
-            }`}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'hosts'
+              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+              }`}
           >
-            <span>{t('nav.hosts')}</span>
+            <span className="inline-flex items-center gap-2.5">
+              <ServerIcon className="w-4 h-4" />
+              {t('nav.hosts')}
+            </span>
             <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
               {hosts.length}
             </span>
@@ -272,13 +297,15 @@ export function AdminDashboard({ user }) {
               setActiveTab('containers');
               setMobileMenuOpen(false);
             }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${
-              activeTab === 'containers'
-                ? 'bg-yellow-100 text-slate-900'
-                : 'text-slate-600 hover:bg-yellow-50'
-            }`}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'containers'
+              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+              }`}
           >
-            <span>{t('nav.containers')}</span>
+            <span className="inline-flex items-center gap-2.5">
+              <CubeIcon className="w-4 h-4" />
+              {t('nav.containers')}
+            </span>
             <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
               {stats.total}
             </span>
@@ -290,37 +317,44 @@ export function AdminDashboard({ user }) {
               setActiveTab('users');
               setMobileMenuOpen(false);
             }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${
-              activeTab === 'users'
-                ? 'bg-yellow-100 text-slate-900'
-                : 'text-slate-600 hover:bg-yellow-50'
-            }`}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'users'
+              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+              }`}
           >
-            <span>{t('nav.users')}</span>
+            <span className="inline-flex items-center gap-2.5">
+              <UsersIcon className="w-4 h-4" />
+              {t('nav.users')}
+            </span>
             <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
               {users.length}
             </span>
           </button>
 
-          <div className="pt-3 mt-3 border-t border-yellow-100 space-y-1">
-            <div className="px-3.5 py-1.5 text-slate-500 text-xs">Fastify v5 · ESM</div>
-            <div className="px-3.5 py-1.5 text-slate-500 text-xs">
+          <div className="pt-3 mt-3 border-t border-yellow-100 dark:border-slate-800 space-y-1">
+            <div className="px-3.5 py-1.5 text-slate-500 dark:text-slate-400 text-xs">
+              Fastify v5 · ESM
+            </div>
+            <div className="px-3.5 py-1.5 text-slate-500 dark:text-slate-400 text-xs">
               Node {stats.nodeVersion || '24 LTS'} · SQLite
             </div>
           </div>
         </nav>
       </div>
 
-      <div className="p-4 border-t border-yellow-200 bg-yellow-50/60">
-        <p className="text-xs font-semibold text-slate-800 truncate">{user?.name}</p>
-        <p className="text-xs text-slate-500 mb-3">
+      <div className="p-4 border-t border-yellow-200 dark:border-slate-800 bg-yellow-50/60 dark:bg-slate-900/80">
+        <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+          {user?.name}
+        </p>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
           {t('common.role')}: {user?.role}
         </p>
         <button
           type="button"
           onClick={handleLogout}
-          className="w-full rounded-lg bg-white hover:bg-yellow-100 border border-yellow-300 text-slate-800 font-semibold text-xs py-2.5 transition cursor-pointer"
+          className="w-full rounded-lg bg-white dark:bg-slate-800 hover:bg-yellow-100 dark:hover:bg-slate-700 border border-yellow-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-xs py-2.5 inline-flex items-center justify-center gap-2 transition cursor-pointer"
         >
+          <LogoutIcon className="w-3.5 h-3.5" />
           {t('common.logout')}
         </button>
       </div>
@@ -331,20 +365,20 @@ export function AdminDashboard({ user }) {
     activeTab === 'hosts'
       ? t('hosts.title')
       : activeTab === 'containers'
-      ? t('containers.title')
-      : t('users.title');
+        ? t('containers.title')
+        : t('users.title');
 
   const headerSubtitle =
     activeTab === 'hosts'
       ? t('hosts.subtitle')
       : activeTab === 'containers'
-      ? t('containers.subtitle')
-      : t('users.subtitle');
+        ? t('containers.subtitle')
+        : t('users.subtitle');
 
   return (
-    <div className="min-h-screen flex bg-yellow-50/40">
+    <div className="min-h-screen flex bg-yellow-50/40 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
       {/* Desktop Sidebar */}
-      <aside className="w-64 shrink-0 bg-white border-r border-yellow-200 hidden md:block">
+      <aside className="w-64 shrink-0 bg-white dark:bg-slate-900 border-r border-yellow-200 dark:border-slate-800 hidden md:block">
         {sidebarContent}
       </aside>
 
@@ -352,10 +386,10 @@ export function AdminDashboard({ user }) {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 md:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative w-72 max-w-[80vw] bg-white shadow-2xl z-50 h-full">
+          <aside className="relative w-72 max-w-[80vw] bg-white dark:bg-slate-900 shadow-2xl z-50 h-full">
             {sidebarContent}
           </aside>
         </div>
@@ -363,53 +397,57 @@ export function AdminDashboard({ user }) {
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-yellow-200 px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3 sticky top-0 z-30">
+        <header className="bg-white dark:bg-slate-900 border-b border-yellow-200 dark:border-slate-800 px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden shrink-0 w-10 h-10 rounded-xl bg-yellow-100 hover:bg-yellow-200 text-slate-900 font-bold flex flex-col items-center justify-center gap-1 cursor-pointer"
+              className="md:hidden shrink-0 w-10 h-10 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-400 flex items-center justify-center cursor-pointer"
               aria-label={t('nav.openMenu')}
             >
-              <span className="w-5 h-0.5 bg-slate-900 rounded" />
-              <span className="w-5 h-0.5 bg-slate-900 rounded" />
-              <span className="w-5 h-0.5 bg-slate-900 rounded" />
+              <MenuIcon className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-xl font-bold text-slate-900 truncate">
+              <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-white truncate">
                 {headerTitle}
               </h2>
-              <p className="text-xs text-slate-500 hidden sm:block">{headerSubtitle}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
+                {headerSubtitle}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle />
             <LanguageSwitcher />
             {activeTab === 'hosts' ? (
               <button
                 type="button"
                 onClick={() => setShowCreateHostModal(true)}
-                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm transition cursor-pointer"
+                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
               >
-                {t('hosts.addShort')}
+                <PlusIcon className="w-4 h-4" />
+                <span>{t('hosts.addShort').replace('+ ', '')}</span>
                 <span className="hidden sm:inline">{t('hosts.addLong')}</span>
               </button>
             ) : activeTab === 'containers' ? (
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
-                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm transition cursor-pointer"
+                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
               >
-                {t('containers.newShort')}
+                <PlusIcon className="w-4 h-4" />
+                <span>{t('containers.newShort').replace('+ ', '')}</span>
                 <span className="hidden sm:inline">{t('containers.newLong')}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowCreateUserModal(true)}
-                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm transition cursor-pointer"
+                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
               >
-                {t('users.newShort')}
+                <PlusIcon className="w-4 h-4" />
+                <span>{t('users.newShort').replace('+ ', '')}</span>
                 <span className="hidden sm:inline">{t('users.newLong')}</span>
               </button>
             )}
@@ -418,7 +456,7 @@ export function AdminDashboard({ user }) {
 
         <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 max-w-6xl w-full mx-auto">
           {error && (
-            <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-2">
+            <div className="rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 px-4 py-3 text-sm text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
               <span className="break-words">{error}</span>
               <button
                 type="button"
@@ -433,49 +471,67 @@ export function AdminDashboard({ user }) {
           {activeTab === 'hosts' ? (
             <>
               <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-                <div className="bg-white rounded-2xl border border-yellow-200 p-4 sm:p-5 shadow-xs">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    {t('hosts.totalMachines')}
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
-                    {hosts.length}
-                  </p>
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      {t('hosts.totalMachines')}
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
+                      {hosts.length}
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center">
+                    <ServerIcon className="w-5 h-5" />
+                  </div>
                 </div>
-                <div className="bg-yellow-400 rounded-2xl border border-yellow-300 p-4 sm:p-5 shadow-xs">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
-                    {t('hosts.connected')}
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
-                    {connectedHostsCount}
-                  </p>
+                <div className="bg-yellow-400 rounded-2xl border border-yellow-300 p-4 sm:p-5 shadow-xs flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
+                      {t('hosts.connected')}
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+                      {connectedHostsCount}
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-white/80 text-slate-900 flex items-center justify-center">
+                    <LinkIcon className="w-5 h-5" />
+                  </div>
                 </div>
-                <div className="bg-white rounded-2xl border border-yellow-200 p-4 sm:p-5 shadow-xs">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    {t('hosts.disconnected')}
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
-                    {hosts.length - connectedHostsCount}
-                  </p>
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      {t('hosts.disconnected')}
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
+                      {hosts.length - connectedHostsCount}
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center">
+                    <UnlinkIcon className="w-5 h-5" />
+                  </div>
                 </div>
               </section>
 
               {!loading && hosts.length === 0 ? (
-                <section className="bg-white rounded-2xl border border-dashed border-yellow-300 p-8 sm:p-12 text-center space-y-4">
-                  <div className="w-12 h-12 mx-auto rounded-2xl bg-yellow-100 text-yellow-700 font-black flex items-center justify-center text-xl">
-                    H
+                <section className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-yellow-300 dark:border-slate-700 p-8 sm:p-12 text-center space-y-4">
+                  <div className="w-12 h-12 mx-auto rounded-2xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center">
+                    <ServerIcon className="w-6 h-6" />
                   </div>
                   <div>
-                    <h3 className="text-lg font-bold text-slate-900">{t('hosts.emptyTitle')}</h3>
-                    <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                      {t('hosts.emptyTitle')}
+                    </h3>
+                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
                       {t('hosts.emptyDesc')}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setShowCreateHostModal(true)}
-                    className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-sm px-5 py-2.5 shadow-sm transition cursor-pointer"
+                    className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-sm px-5 py-2.5 shadow-sm inline-flex items-center gap-2 transition cursor-pointer"
                   >
-                    {t('hosts.addFirst')}
+                    <PlusIcon className="w-4 h-4" />
+                    {t('hosts.addFirst').replace('+ ', '')}
                   </button>
                 </section>
               ) : (
@@ -484,22 +540,23 @@ export function AdminDashboard({ user }) {
                     {hosts.map((h) => (
                       <div
                         key={h.id}
-                        className="bg-white rounded-2xl border border-yellow-200 p-4 shadow-xs space-y-3"
+                        className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs space-y-3"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <h3 className="font-bold text-slate-900 truncate">{h.name}</h3>
-                            <p className="font-mono text-xs text-slate-500 truncate">
+                            <h3 className="font-bold text-slate-900 dark:text-white truncate">
+                              {h.name}
+                            </h3>
+                            <p className="font-mono text-xs text-slate-500 dark:text-slate-400 truncate">
                               {h.protocol}://{h.host}
                               {h.port ? `:${h.port}` : ''}
                             </p>
                           </div>
                           <span
-                            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
-                              h.status === 'connected'
-                                ? 'bg-yellow-400 text-slate-900'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${h.status === 'connected'
+                              ? 'bg-yellow-400 text-slate-900'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
                           >
                             {h.status === 'connected'
                               ? t('hosts.statusConnected')
@@ -507,9 +564,11 @@ export function AdminDashboard({ user }) {
                           </span>
                         </div>
 
-                        <div className="text-xs bg-yellow-50/60 rounded-xl p-2.5 flex justify-between">
-                          <span className="text-slate-500">{t('common.environment')}</span>
-                          <span className="capitalize font-semibold text-slate-800">
+                        <div className="text-xs bg-yellow-50/60 dark:bg-slate-800 rounded-xl p-2.5 flex justify-between">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {t('common.environment')}
+                          </span>
+                          <span className="capitalize font-semibold text-slate-800 dark:text-slate-200">
                             {h.environment}
                           </span>
                         </div>
@@ -519,24 +578,27 @@ export function AdminDashboard({ user }) {
                             <button
                               type="button"
                               onClick={() => handleHostConnection(h.id, 'disconnect')}
-                              className="py-2 rounded-xl bg-yellow-100 hover:bg-yellow-200 text-slate-900 text-xs font-bold cursor-pointer"
+                              className="py-2 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                             >
+                              <UnlinkIcon className="w-3.5 h-3.5" />
                               {t('hosts.disconnect')}
                             </button>
                           ) : (
                             <button
                               type="button"
                               onClick={() => handleHostConnection(h.id, 'connect')}
-                              className="py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                              className="py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                             >
+                              <LinkIcon className="w-3.5 h-3.5" />
                               {t('hosts.connect')}
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => setDeleteHostTarget(h)}
-                            className="py-2 rounded-xl bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                            className="py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                           >
+                            <TrashIcon className="w-3.5 h-3.5" />
                             {t('common.delete')}
                           </button>
                         </div>
@@ -544,11 +606,11 @@ export function AdminDashboard({ user }) {
                     ))}
                   </section>
 
-                  <section className="hidden md:block bg-white rounded-2xl border border-yellow-200 shadow-xs overflow-hidden">
+                  <section className="hidden md:block bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-yellow-50 border-b border-yellow-200 text-xs font-bold uppercase text-slate-600">
+                          <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-200 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
                             <th className="px-5 py-3.5">{t('hosts.colMachine')}</th>
                             <th className="px-5 py-3.5">{t('hosts.colHost')}</th>
                             <th className="px-5 py-3.5">{t('common.environment')}</th>
@@ -556,29 +618,35 @@ export function AdminDashboard({ user }) {
                             <th className="px-5 py-3.5 text-right">{t('common.actions')}</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-yellow-100 text-sm">
+                        <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 text-sm">
                           {hosts.map((h) => (
-                            <tr key={h.id} className="hover:bg-yellow-50/40 transition">
-                              <td className="px-5 py-3.5 font-semibold text-slate-900">{h.name}</td>
-                              <td className="px-5 py-3.5 font-mono text-xs text-slate-600">
+                            <tr
+                              key={h.id}
+                              className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/50 transition"
+                            >
+                              <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
+                                <span className="inline-flex items-center gap-2">
+                                  <ServerIcon className="w-4 h-4 text-yellow-500" />
+                                  {h.name}
+                                </span>
+                              </td>
+                              <td className="px-5 py-3.5 font-mono text-xs text-slate-600 dark:text-slate-300">
                                 {h.protocol}://{h.host}
                                 {h.port ? `:${h.port}` : ''}
                               </td>
-                              <td className="px-5 py-3.5 text-xs capitalize text-slate-700">
+                              <td className="px-5 py-3.5 text-xs capitalize text-slate-700 dark:text-slate-300">
                                 {h.environment}
                               </td>
                               <td className="px-5 py-3.5">
                                 <span
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
-                                    h.status === 'connected'
-                                      ? 'bg-yellow-400 text-slate-900'
-                                      : 'bg-slate-100 text-slate-600'
-                                  }`}
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${h.status === 'connected'
+                                    ? 'bg-yellow-400 text-slate-900'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                    }`}
                                 >
                                   <span
-                                    className={`w-1.5 h-1.5 rounded-full ${
-                                      h.status === 'connected' ? 'bg-slate-900' : 'bg-slate-400'
-                                    }`}
+                                    className={`w-1.5 h-1.5 rounded-full ${h.status === 'connected' ? 'bg-slate-900' : 'bg-slate-400'
+                                      }`}
                                   />
                                   {h.status === 'connected'
                                     ? t('hosts.statusConnected')
@@ -590,24 +658,27 @@ export function AdminDashboard({ user }) {
                                   <button
                                     type="button"
                                     onClick={() => handleHostConnection(h.id, 'disconnect')}
-                                    className="px-3 py-1.5 rounded-lg bg-yellow-100 hover:bg-yellow-200 text-slate-900 text-xs font-bold cursor-pointer"
+                                    className="px-3 py-1.5 rounded-lg bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                                   >
+                                    <UnlinkIcon className="w-3.5 h-3.5" />
                                     {t('hosts.disconnect')}
                                   </button>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => handleHostConnection(h.id, 'connect')}
-                                    className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                                    className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                                   >
+                                    <LinkIcon className="w-3.5 h-3.5" />
                                     {t('hosts.connect')}
                                   </button>
                                 )}
                                 <button
                                   type="button"
                                   onClick={() => setDeleteHostTarget(h)}
-                                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                                 >
+                                  <TrashIcon className="w-3.5 h-3.5" />
                                   {t('common.delete')}
                                 </button>
                               </td>
@@ -623,34 +694,60 @@ export function AdminDashboard({ user }) {
           ) : activeTab === 'containers' ? (
             <>
               <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-                <div className="bg-white rounded-2xl border border-yellow-200 p-4 sm:p-5 shadow-xs">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    {t('containers.total')}
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{stats.total}</p>
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      {t('containers.total')}
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
+                      {stats.total}
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center">
+                    <CubeIcon className="w-5 h-5" />
+                  </div>
                 </div>
-                <div className="bg-yellow-400 rounded-2xl border border-yellow-300 p-4 sm:p-5 shadow-xs">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
-                    {t('containers.running')}
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{stats.running}</p>
+                <div className="bg-yellow-400 rounded-2xl border border-yellow-300 p-4 sm:p-5 shadow-xs flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
+                      {t('containers.running')}
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+                      {stats.running}
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-white/80 text-slate-900 flex items-center justify-center">
+                    <PlayIcon className="w-4 h-4" />
+                  </div>
                 </div>
-                <div className="bg-white rounded-2xl border border-yellow-200 p-4 sm:p-5 shadow-xs">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    {t('containers.stopped')}
-                  </p>
-                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{stats.stopped}</p>
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      {t('containers.stopped')}
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
+                      {stats.stopped}
+                    </p>
+                  </div>
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center">
+                    <StopIcon className="w-4 h-4" />
+                  </div>
                 </div>
               </section>
 
-              <section className="bg-white rounded-2xl border border-yellow-200 p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-                <input
-                  type="search"
-                  placeholder={t('containers.searchPlaceholder')}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="flex-1 rounded-xl border border-yellow-300 bg-yellow-50/30 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white"
-                />
+              <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+                <div className="relative flex-1">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                    <SearchIcon className="w-4 h-4" />
+                  </span>
+                  <input
+                    type="search"
+                    placeholder={t('containers.searchPlaceholder')}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="w-full rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50/30 dark:bg-slate-800 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white dark:focus:bg-slate-800"
+                  />
+                </div>
                 <div className="grid grid-cols-3 sm:flex gap-2">
                   {[
                     { key: 'all', label: t('containers.filterAll') },
@@ -661,11 +758,10 @@ export function AdminDashboard({ user }) {
                       key={item.key}
                       type="button"
                       onClick={() => setStatusFilter(item.key)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                        statusFilter === item.key
-                          ? 'bg-yellow-400 text-slate-900 shadow-xs'
-                          : 'bg-yellow-50 text-slate-600 hover:bg-yellow-100'
-                      }`}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${statusFilter === item.key
+                        ? 'bg-yellow-400 text-slate-900 shadow-xs'
+                        : 'bg-yellow-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-yellow-100 dark:hover:bg-slate-700'
+                        }`}
                     >
                       {item.label}
                     </button>
@@ -675,43 +771,54 @@ export function AdminDashboard({ user }) {
 
               <section className="space-y-3 md:hidden">
                 {loading ? (
-                  <div className="bg-white rounded-2xl border border-yellow-200 p-6 text-center text-sm text-slate-500">
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500">
                     {t('containers.loading')}
                   </div>
                 ) : containers.length === 0 ? (
-                  <div className="bg-white rounded-2xl border border-yellow-200 p-6 text-center text-sm text-slate-500">
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500">
                     {t('containers.empty')}
                   </div>
                 ) : (
                   containers.map((c) => (
                     <div
                       key={c.id}
-                      className="bg-white rounded-2xl border border-yellow-200 p-4 shadow-xs space-y-3"
+                      className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs space-y-3"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h3 className="font-bold text-slate-900 truncate">{c.name}</h3>
-                          <p className="font-mono text-xs text-slate-500 truncate">{c.image}</p>
+                          <h3 className="font-bold text-slate-900 dark:text-white truncate">
+                            {c.name}
+                          </h3>
+                          <p className="font-mono text-xs text-slate-500 dark:text-slate-400 truncate">
+                            {c.image}
+                          </p>
                         </div>
                         <span
-                          className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
-                            c.status === 'running'
-                              ? 'bg-yellow-400 text-slate-900'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
+                          className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${c.status === 'running'
+                            ? 'bg-yellow-400 text-slate-900'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                            }`}
                         >
                           {c.status}
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 text-xs bg-yellow-50/60 rounded-xl p-2.5">
+                      <div className="grid grid-cols-2 gap-2 text-xs bg-yellow-50/60 dark:bg-slate-800 rounded-xl p-2.5">
                         <div>
-                          <span className="text-slate-500 block">{t('containers.colPorts')}</span>
-                          <span className="font-mono font-semibold text-slate-800">{c.ports}</span>
+                          <span className="text-slate-500 dark:text-slate-400 block">
+                            {t('containers.colPorts')}
+                          </span>
+                          <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                            {c.ports}
+                          </span>
                         </div>
                         <div>
-                          <span className="text-slate-500 block">{t('common.environment')}</span>
-                          <span className="capitalize font-semibold text-slate-800">{c.environment}</span>
+                          <span className="text-slate-500 dark:text-slate-400 block">
+                            {t('common.environment')}
+                          </span>
+                          <span className="capitalize font-semibold text-slate-800 dark:text-slate-200">
+                            {c.environment}
+                          </span>
                         </div>
                       </div>
 
@@ -720,24 +827,27 @@ export function AdminDashboard({ user }) {
                           <button
                             type="button"
                             onClick={() => handleAction(c.id, 'stop')}
-                            className="py-2 rounded-xl bg-yellow-100 hover:bg-yellow-200 text-slate-900 text-xs font-bold cursor-pointer"
+                            className="py-2 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                           >
+                            <StopIcon className="w-3 h-3" />
                             {t('containers.stop')}
                           </button>
                         ) : (
                           <button
                             type="button"
                             onClick={() => handleAction(c.id, 'start')}
-                            className="py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                            className="py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                           >
+                            <PlayIcon className="w-3 h-3" />
                             {t('containers.start')}
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(c)}
-                          className="py-2 rounded-xl bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                          className="py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
+                          <TrashIcon className="w-3.5 h-3.5" />
                           {t('common.delete')}
                         </button>
                       </div>
@@ -746,11 +856,11 @@ export function AdminDashboard({ user }) {
                 )}
               </section>
 
-              <section className="hidden md:block bg-white rounded-2xl border border-yellow-200 shadow-xs overflow-hidden">
+              <section className="hidden md:block bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-yellow-50 border-b border-yellow-200 text-xs font-bold uppercase text-slate-600">
+                      <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-200 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
                         <th className="px-5 py-3.5">{t('containers.colName')}</th>
                         <th className="px-5 py-3.5">{t('containers.colImage')}</th>
                         <th className="px-5 py-3.5">{t('common.status')}</th>
@@ -759,7 +869,7 @@ export function AdminDashboard({ user }) {
                         <th className="px-5 py-3.5 text-right">{t('common.actions')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-yellow-100 text-sm">
+                    <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 text-sm">
                       {loading ? (
                         <tr>
                           <td colSpan="6" className="px-5 py-8 text-center text-slate-500">
@@ -774,27 +884,37 @@ export function AdminDashboard({ user }) {
                         </tr>
                       ) : (
                         containers.map((c) => (
-                          <tr key={c.id} className="hover:bg-yellow-50/40 transition">
-                            <td className="px-5 py-3.5 font-semibold text-slate-900">{c.name}</td>
-                            <td className="px-5 py-3.5 font-mono text-xs text-slate-600">{c.image}</td>
+                          <tr
+                            key={c.id}
+                            className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/50 transition"
+                          >
+                            <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
+                              <span className="inline-flex items-center gap-2">
+                                <CubeIcon className="w-4 h-4 text-yellow-500" />
+                                {c.name}
+                              </span>
+                            </td>
+                            <td className="px-5 py-3.5 font-mono text-xs text-slate-600 dark:text-slate-300">
+                              {c.image}
+                            </td>
                             <td className="px-5 py-3.5">
                               <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
-                                  c.status === 'running'
-                                    ? 'bg-yellow-400 text-slate-900'
-                                    : 'bg-slate-100 text-slate-600'
-                                }`}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${c.status === 'running'
+                                  ? 'bg-yellow-400 text-slate-900'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                  }`}
                               >
                                 <span
-                                  className={`w-1.5 h-1.5 rounded-full ${
-                                    c.status === 'running' ? 'bg-slate-900' : 'bg-slate-400'
-                                  }`}
+                                  className={`w-1.5 h-1.5 rounded-full ${c.status === 'running' ? 'bg-slate-900' : 'bg-slate-400'
+                                    }`}
                                 />
                                 {c.status}
                               </span>
                             </td>
-                            <td className="px-5 py-3.5 font-mono text-xs text-slate-600">{c.ports}</td>
-                            <td className="px-5 py-3.5 text-xs capitalize text-slate-700">
+                            <td className="px-5 py-3.5 font-mono text-xs text-slate-600 dark:text-slate-300">
+                              {c.ports}
+                            </td>
+                            <td className="px-5 py-3.5 text-xs capitalize text-slate-700 dark:text-slate-300">
                               {c.environment}
                             </td>
                             <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
@@ -802,24 +922,27 @@ export function AdminDashboard({ user }) {
                                 <button
                                   type="button"
                                   onClick={() => handleAction(c.id, 'stop')}
-                                  className="px-3 py-1.5 rounded-lg bg-yellow-100 hover:bg-yellow-200 text-slate-900 text-xs font-bold cursor-pointer"
+                                  className="px-3 py-1.5 rounded-lg bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                                 >
+                                  <StopIcon className="w-3 h-3" />
                                   {t('containers.stop')}
                                 </button>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => handleAction(c.id, 'start')}
-                                  className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                                  className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                                 >
+                                  <PlayIcon className="w-3 h-3" />
                                   {t('containers.start')}
                                 </button>
                               )}
                               <button
                                 type="button"
                                 onClick={() => setDeleteTarget(c)}
-                                className="px-3 py-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                                className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                               >
+                                <TrashIcon className="w-3.5 h-3.5" />
                                 {t('common.delete')}
                               </button>
                             </td>
@@ -837,14 +960,18 @@ export function AdminDashboard({ user }) {
                 {users.map((u) => (
                   <div
                     key={u.id}
-                    className="bg-white rounded-2xl border border-yellow-200 p-4 shadow-xs space-y-3"
+                    className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs space-y-3"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h3 className="font-bold text-slate-900 truncate">{u.name}</h3>
-                        <p className="text-xs text-slate-500 truncate">{u.email}</p>
+                        <h3 className="font-bold text-slate-900 dark:text-white truncate">
+                          {u.name}
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {u.email}
+                        </p>
                       </div>
-                      <span className="shrink-0 px-2.5 py-1 rounded-full text-xs font-bold bg-yellow-100 text-slate-900 capitalize">
+                      <span className="shrink-0 px-2.5 py-1 rounded-full text-xs font-bold bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300 capitalize">
                         {u.role}
                       </span>
                     </div>
@@ -852,8 +979,9 @@ export function AdminDashboard({ user }) {
                       <button
                         type="button"
                         onClick={() => setDeleteUserTarget(u)}
-                        className="w-full py-2 rounded-xl bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                        className="w-full py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
+                        <TrashIcon className="w-3.5 h-3.5" />
                         {t('users.deleteBtn')}
                       </button>
                     )}
@@ -861,24 +989,34 @@ export function AdminDashboard({ user }) {
                 ))}
               </section>
 
-              <section className="hidden md:block bg-white rounded-2xl border border-yellow-200 shadow-xs overflow-hidden">
+              <section className="hidden md:block bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-yellow-50 border-b border-yellow-200 text-xs font-bold uppercase text-slate-600">
+                      <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-200 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
                         <th className="px-5 py-3.5">{t('users.colName')}</th>
                         <th className="px-5 py-3.5">{t('users.colEmail')}</th>
                         <th className="px-5 py-3.5">{t('users.colRole')}</th>
                         <th className="px-5 py-3.5 text-right">{t('common.actions')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-yellow-100 text-sm">
+                    <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 text-sm">
                       {users.map((u) => (
-                        <tr key={u.id} className="hover:bg-yellow-50/40 transition">
-                          <td className="px-5 py-3.5 font-semibold text-slate-900">{u.name}</td>
-                          <td className="px-5 py-3.5 text-slate-600">{u.email}</td>
+                        <tr
+                          key={u.id}
+                          className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/50 transition"
+                        >
+                          <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
+                            <span className="inline-flex items-center gap-2">
+                              <UsersIcon className="w-4 h-4 text-yellow-500" />
+                              {u.name}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-slate-600 dark:text-slate-300">
+                            {u.email}
+                          </td>
                           <td className="px-5 py-3.5">
-                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-yellow-100 text-slate-900 capitalize">
+                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300 capitalize">
                               {u.role}
                             </span>
                           </td>
@@ -891,8 +1029,9 @@ export function AdminDashboard({ user }) {
                               <button
                                 type="button"
                                 onClick={() => setDeleteUserTarget(u)}
-                                className="px-3 py-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                                className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                               >
+                                <TrashIcon className="w-3.5 h-3.5" />
                                 {t('common.delete')}
                               </button>
                             )}
@@ -910,20 +1049,27 @@ export function AdminDashboard({ user }) {
 
       {/* Create Host Modal */}
       {showCreateHostModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
             <div className="bg-yellow-400 px-6 sm:px-8 py-5 flex items-center justify-between sticky top-0 z-10">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">{t('hosts.modalTitle')}</h3>
-                <p className="text-xs font-medium text-slate-800/80">{t('hosts.modalSubtitle')}</p>
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-white/80 text-slate-900 flex items-center justify-center">
+                  <ServerIcon className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">{t('hosts.modalTitle')}</h3>
+                  <p className="text-xs font-medium text-slate-800/80">
+                    {t('hosts.modalSubtitle')}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowCreateHostModal(false)}
-                className="w-8 h-8 rounded-lg bg-white/70 hover:bg-white text-slate-900 font-bold text-lg leading-none flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-white/70 hover:bg-white text-slate-900 flex items-center justify-center cursor-pointer"
                 aria-label={t('common.close')}
               >
-                ×
+                <CloseIcon className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleCreateHost} className="p-6 sm:p-8 space-y-5">
@@ -936,7 +1082,7 @@ export function AdminDashboard({ user }) {
                   value={newHostForm.name}
                   onChange={(e) => setNewHostForm({ ...newHostForm, name: e.target.value })}
                   placeholder="Servidor Producción 01"
-                  className="w-full rounded-xl border border-yellow-300 bg-yellow-50/20 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white"
+                  className={inputClass}
                 />
               </div>
 
@@ -950,7 +1096,7 @@ export function AdminDashboard({ user }) {
                   <select
                     value={newHostForm.protocol}
                     onChange={(e) => setNewHostForm({ ...newHostForm, protocol: e.target.value })}
-                    className="w-full rounded-xl border border-yellow-300 px-4 py-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                    className={selectClass}
                   >
                     <option value="tcp">tcp</option>
                     <option value="tls">tls</option>
@@ -971,7 +1117,7 @@ export function AdminDashboard({ user }) {
                         ? '/var/run/docker.sock'
                         : '192.168.1.50'
                     }
-                    className="w-full rounded-xl border border-yellow-300 bg-yellow-50/20 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white"
+                    className={inputClass}
                   />
                 </div>
               </div>
@@ -987,7 +1133,7 @@ export function AdminDashboard({ user }) {
                       value={newHostForm.port}
                       onChange={(e) => setNewHostForm({ ...newHostForm, port: e.target.value })}
                       placeholder="2375"
-                      className="w-full rounded-xl border border-yellow-300 bg-yellow-50/20 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white"
+                      className={inputClass}
                     />
                   </div>
                 )}
@@ -995,8 +1141,10 @@ export function AdminDashboard({ user }) {
                   <FieldLabel label={t('hosts.fieldEnv')} required help={t('hosts.helpEnv')} />
                   <select
                     value={newHostForm.environment}
-                    onChange={(e) => setNewHostForm({ ...newHostForm, environment: e.target.value })}
-                    className="w-full rounded-xl border border-yellow-300 px-4 py-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                    onChange={(e) =>
+                      setNewHostForm({ ...newHostForm, environment: e.target.value })
+                    }
+                    className={selectClass}
                   >
                     <option value="local">{t('common.local')}</option>
                     <option value="staging">{t('common.staging')}</option>
@@ -1005,15 +1153,15 @@ export function AdminDashboard({ user }) {
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-yellow-100">
-                <p className="text-xs text-slate-500">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-yellow-100 dark:border-slate-800">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   <span className="text-red-500 font-bold">*</span> {t('common.requiredFields')}
                 </p>
                 <div className="flex flex-col-reverse sm:flex-row gap-2">
                   <button
                     type="button"
                     onClick={() => setShowCreateHostModal(false)}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer"
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
                   >
                     {t('common.cancel')}
                   </button>
@@ -1032,26 +1180,32 @@ export function AdminDashboard({ user }) {
 
       {/* Delete Host Modal */}
       {deleteHostTarget && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
-            <h3 className="font-bold text-slate-900 text-lg">{t('hosts.deleteTitle')}</h3>
-            <p className="text-sm text-slate-600">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+            <h3 className="font-bold text-slate-900 dark:text-white text-lg">
+              {t('hosts.deleteTitle')}
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               {t('hosts.deleteConfirm')}{' '}
-              <span className="font-bold text-slate-900">{deleteHostTarget.name}</span>?
+              <span className="font-bold text-slate-900 dark:text-white">
+                {deleteHostTarget.name}
+              </span>
+              ?
             </p>
             <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeleteHostTarget(null)}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
               >
                 {t('common.cancel')}
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDeleteHost}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
+                <TrashIcon className="w-4 h-4" />
                 {t('common.delete')}
               </button>
             </div>
@@ -1061,16 +1215,16 @@ export function AdminDashboard({ user }) {
 
       {/* Create Container Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
             <div className="bg-yellow-400 px-6 py-4 flex items-center justify-between sticky top-0">
               <h3 className="font-bold text-slate-900">{t('containers.modalTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="text-slate-900 font-bold text-lg leading-none cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-white/70 hover:bg-white text-slate-900 flex items-center justify-center cursor-pointer"
               >
-                ×
+                <CloseIcon className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleCreate} className="p-6 space-y-4">
@@ -1083,7 +1237,7 @@ export function AdminDashboard({ user }) {
                   value={newForm.name}
                   onChange={(e) => setNewForm({ ...newForm, name: e.target.value })}
                   placeholder="mi-servicio-node"
-                  className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  className={inputClass}
                 />
               </div>
               <div>
@@ -1093,7 +1247,7 @@ export function AdminDashboard({ user }) {
                   required
                   value={newForm.image}
                   onChange={(e) => setNewForm({ ...newForm, image: e.target.value })}
-                  className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  className={inputClass}
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1103,7 +1257,7 @@ export function AdminDashboard({ user }) {
                     type="text"
                     value={newForm.ports}
                     onChange={(e) => setNewForm({ ...newForm, ports: e.target.value })}
-                    className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                    className={inputClass}
                   />
                 </div>
                 <div>
@@ -1111,7 +1265,7 @@ export function AdminDashboard({ user }) {
                   <select
                     value={newForm.environment}
                     onChange={(e) => setNewForm({ ...newForm, environment: e.target.value })}
-                    className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                    className={selectClass}
                   >
                     <option value="local">{t('common.local')}</option>
                     <option value="production">{t('common.production')}</option>
@@ -1122,7 +1276,7 @@ export function AdminDashboard({ user }) {
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
                 >
                   {t('common.cancel')}
                 </button>
@@ -1140,16 +1294,16 @@ export function AdminDashboard({ user }) {
 
       {/* Create User Modal */}
       {showCreateUserModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
             <div className="bg-yellow-400 px-6 py-4 flex items-center justify-between sticky top-0">
               <h3 className="font-bold text-slate-900">{t('users.modalTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setShowCreateUserModal(false)}
-                className="text-slate-900 font-bold text-lg leading-none cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-white/70 hover:bg-white text-slate-900 flex items-center justify-center cursor-pointer"
               >
-                ×
+                <CloseIcon className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleCreateUser} className="p-6 space-y-4">
@@ -1162,7 +1316,7 @@ export function AdminDashboard({ user }) {
                   value={newUserForm.name}
                   onChange={(e) => setNewUserForm({ ...newUserForm, name: e.target.value })}
                   placeholder="Ana López"
-                  className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  className={inputClass}
                 />
               </div>
               <div>
@@ -1173,7 +1327,7 @@ export function AdminDashboard({ user }) {
                   value={newUserForm.email}
                   onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
                   placeholder="ana@otterdock.local"
-                  className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  className={inputClass}
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1182,7 +1336,7 @@ export function AdminDashboard({ user }) {
                   <select
                     value={newUserForm.role}
                     onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value })}
-                    className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                    className={selectClass}
                   >
                     <option value="operator">Operator</option>
                     <option value="admin">Admin</option>
@@ -1197,7 +1351,7 @@ export function AdminDashboard({ user }) {
                     value={newUserForm.password}
                     onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
                     placeholder={t('users.passwordPlaceholder')}
-                    className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                    className={inputClass}
                   />
                 </div>
               </div>
@@ -1205,7 +1359,7 @@ export function AdminDashboard({ user }) {
                 <button
                   type="button"
                   onClick={() => setShowCreateUserModal(false)}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
                 >
                   {t('common.cancel')}
                 </button>
@@ -1223,26 +1377,29 @@ export function AdminDashboard({ user }) {
 
       {/* Delete Container Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
-            <h3 className="font-bold text-slate-900 text-lg">{t('containers.deleteTitle')}</h3>
-            <p className="text-sm text-slate-600">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+            <h3 className="font-bold text-slate-900 dark:text-white text-lg">
+              {t('containers.deleteTitle')}
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               {t('containers.deleteConfirm')}{' '}
-              <span className="font-bold text-slate-900">{deleteTarget.name}</span>?
+              <span className="font-bold text-slate-900 dark:text-white">{deleteTarget.name}</span>?
             </p>
             <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
               >
                 {t('common.cancel')}
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
+                <TrashIcon className="w-4 h-4" />
                 {t('common.delete')}
               </button>
             </div>
@@ -1252,27 +1409,32 @@ export function AdminDashboard({ user }) {
 
       {/* Delete User Modal */}
       {deleteUserTarget && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
-            <h3 className="font-bold text-slate-900 text-lg">{t('users.deleteTitle')}</h3>
-            <p className="text-sm text-slate-600">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+            <h3 className="font-bold text-slate-900 dark:text-white text-lg">
+              {t('users.deleteTitle')}
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
               {t('users.deleteConfirm')}{' '}
-              <span className="font-bold text-slate-900">{deleteUserTarget.name}</span>?{' '}
-              {t('users.deleteSessionsNote')}
+              <span className="font-bold text-slate-900 dark:text-white">
+                {deleteUserTarget.name}
+              </span>
+              ? {t('users.deleteSessionsNote')}
             </p>
             <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeleteUserTarget(null)}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
               >
                 {t('common.cancel')}
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDeleteUser}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer"
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
+                <TrashIcon className="w-4 h-4" />
                 {t('common.delete')}
               </button>
             </div>

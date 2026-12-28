@@ -26,7 +26,7 @@ export default function App() {
 
   if (checking) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-yellow-50 text-slate-700 font-semibold">
+      <div className="min-h-screen flex items-center justify-center bg-yellow-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 font-semibold">
         {t('loadingApp')}
       </div>
     );

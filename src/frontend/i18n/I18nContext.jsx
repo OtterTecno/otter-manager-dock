@@ -64,7 +64,7 @@ export function LanguageSwitcher({ className = '' }) {
 
   return (
     <div
-      className={`inline-flex items-center rounded-xl border border-yellow-300 bg-yellow-50 p-0.5 text-xs font-bold ${className}`}
+      className={`inline-flex items-center rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50 dark:bg-slate-800 p-0.5 text-xs font-bold ${className}`}
       role="group"
       aria-label="Language"
     >
@@ -76,7 +76,7 @@ export function LanguageSwitcher({ className = '' }) {
           className={`px-2.5 py-1 rounded-lg uppercase transition cursor-pointer ${
             lang === code
               ? 'bg-yellow-400 text-slate-900 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {code}
