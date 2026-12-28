@@ -534,20 +534,25 @@ export async function fetchDockerContainerProcesses(hostRecord, containerId, tim
 export async function execDockerContainerCommand(
   hostRecord,
   containerId,
-  { command, shell = 'sh' }
+  { command, shell = 'sh', user = 'root' }
 ) {
   const safeId = encodeURIComponent(containerId);
   const safeShell = shell === 'bash' ? '/bin/bash' : '/bin/sh';
 
+  const execBody = {
+    AttachStdout: true,
+    AttachStderr: true,
+    Tty: true,
+    Cmd: [safeShell, '-c', command]
+  };
+  if (user && user !== 'default') {
+    execBody.User = String(user);
+  }
+
   const createRes = await dockerRequest(hostRecord, {
     method: 'POST',
     path: `/containers/${safeId}/exec`,
-    body: {
-      AttachStdout: true,
-      AttachStderr: true,
-      Tty: true,
-      Cmd: [safeShell, '-c', command]
-    },
+    body: execBody,
     timeoutMs: 5000
   });
 

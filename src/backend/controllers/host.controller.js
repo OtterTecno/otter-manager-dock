@@ -248,9 +248,9 @@ export function createHostController(hostService) {
 
     async execContainer(request, reply) {
       const { id, containerId } = request.params;
-      const { command, shell } = request.body;
+      const { command, shell, user } = request.body;
       try {
-        const res = await hostService.execHostContainer(id, containerId, { command, shell });
+        const res = await hostService.execHostContainer(id, containerId, { command, shell, user });
         if (!res) {
           return reply.code(404).send({ error: 'Host no encontrado' });
         }
@@ -262,7 +262,7 @@ export function createHostController(hostService) {
           hostName: res.host.name,
           endpoint,
           containerId,
-          message: `Consola (${shell || 'sh'}): "${command}" -> exit ${res.result.exitCode}`
+          message: `Consola (${shell || 'sh'}, user=${user || 'root'}): "${command}" -> exit ${res.result.exitCode}`
         });
         return reply.code(200).send({ data: res.result });
       } catch (err) {

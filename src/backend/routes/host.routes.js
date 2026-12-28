@@ -228,7 +228,8 @@ export async function hostRoutes(fastify) {
           additionalProperties: false,
           properties: {
             command: { type: 'string', minLength: 1, maxLength: 500 },
-            shell: { type: 'string', enum: ['sh', 'bash'] }
+            shell: { type: 'string', enum: ['sh', 'bash'] },
+            user: { type: 'string', maxLength: 64, pattern: '^[a-zA-Z0-9._:-]*$' }
           }
         }
       }

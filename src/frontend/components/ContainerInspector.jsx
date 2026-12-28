@@ -5,6 +5,7 @@ import { CubeIcon, CloseIcon, RefreshIcon, CopyIcon, CheckIcon } from './Icons.j
 
 const TAB_IDS = [
   'logs',
+  'console',
   'overview',
   'image',
   'processes',
@@ -39,6 +40,7 @@ export function ContainerInspector({
   details,
   loading,
   initialTab = 'logs',
+  initialConsoleConfig = null,
   onClose
 }) {
   const { t } = useI18n();
@@ -55,7 +57,68 @@ export function ContainerInspector({
   const [topError, setTopError] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
   const [expandedLayer, setExpandedLayer] = useState(null);
+  const [consoleShell, setConsoleShell] = useState(initialConsoleConfig?.shell || 'sh');
+  const [consoleUser, setConsoleUser] = useState(initialConsoleConfig?.user || 'root');
+  const [consoleConnected, setConsoleConnected] = useState(Boolean(initialConsoleConfig));
+  const [consoleCmd, setConsoleCmd] = useState('');
+  const [consoleRunning, setConsoleRunning] = useState(false);
+  const [consoleHistory, setConsoleHistory] = useState([]);
   const logsBoxRef = useRef(null);
+  const consoleBoxRef = useRef(null);
+
+  useEffect(() => {
+    if (initialConsoleConfig) {
+      setConsoleShell(initialConsoleConfig.shell || 'sh');
+      setConsoleUser(initialConsoleConfig.user || 'root');
+      setConsoleConnected(true);
+    }
+  }, [initialConsoleConfig]);
+
+  async function handleRunConsole(e) {
+    e.preventDefault();
+    const trimmed = consoleCmd.trim();
+    if (!trimmed || !hostId || !details?.id || consoleRunning || !consoleConnected) return;
+    if (trimmed === 'clear') {
+      setConsoleHistory([]);
+      setConsoleCmd('');
+      return;
+    }
+    setConsoleRunning(true);
+    setConsoleCmd('');
+    try {
+      const res = await api.execHostContainer(hostId, details.id, {
+        command: trimmed,
+        shell: consoleShell,
+        user: consoleUser
+      });
+      setConsoleHistory((prev) => [
+        ...prev,
+        {
+          cmd: trimmed,
+          shell: consoleShell,
+          output: res.data?.output || '',
+          exitCode: res.data?.exitCode ?? 0
+        }
+      ]);
+    } catch (err) {
+      setConsoleHistory((prev) => [
+        ...prev,
+        {
+          cmd: trimmed,
+          shell: consoleShell,
+          output: err.message || 'Error ejecutando comando',
+          exitCode: 1
+        }
+      ]);
+    } finally {
+      setConsoleRunning(false);
+      window.setTimeout(() => {
+        if (consoleBoxRef.current) {
+          consoleBoxRef.current.scrollTop = consoleBoxRef.current.scrollHeight;
+        }
+      }, 30);
+    }
+  }
 
   function handleCopyText(key, text) {
     if (!text || text === '—') return;
@@ -231,6 +294,128 @@ export function ContainerInspector({
           <pre className="rounded-xl bg-slate-950 text-slate-100 border border-slate-800 p-4 text-xs font-mono overflow-x-auto max-h-96">
             {JSON.stringify(details, null, 2)}
           </pre>
+        ) : tab === 'console' ? (
+          !details.state?.running ? (
+            <p className="text-xs text-slate-400 text-center py-6">
+              {t('inspector.consoleStopped')}
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={consoleShell}
+                    disabled={consoleConnected}
+                    onChange={(e) => setConsoleShell(e.target.value)}
+                    className="rounded-lg border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:opacity-60"
+                  >
+                    <option value="sh">Shell (/bin/sh)</option>
+                    <option value="bash">Bash (/bin/bash)</option>
+                  </select>
+                  <select
+                    value={consoleUser}
+                    disabled={consoleConnected}
+                    onChange={(e) => setConsoleUser(e.target.value)}
+                    className="rounded-lg border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:opacity-60"
+                  >
+                    <option value="root">User: root</option>
+                    <option value="node">User: node</option>
+                    <option value="default">User: default</option>
+                  </select>
+                  {consoleConnected ? (
+                    <button
+                      type="button"
+                      onClick={() => setConsoleConnected(false)}
+                      className="px-3 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                    >
+                      {t('hosts.disconnect')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConsoleConnected(true)}
+                      className="px-3 py-1 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                    >
+                      {t('hosts.connect')}
+                    </button>
+                  )}
+                  {consoleConnected && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      {t('hosts.statusConnected')}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setConsoleHistory([])}
+                  className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
+                >
+                  {t('inspector.consoleClear')}
+                </button>
+              </div>
+
+              <div
+                ref={consoleBoxRef}
+                className="rounded-xl bg-slate-950 text-slate-100 border border-slate-800 p-3.5 h-64 overflow-y-auto font-mono text-xs space-y-3"
+              >
+                {!consoleConnected ? (
+                  <p className="text-slate-500">
+                    Selecciona Shell y User y haz clic en {t('hosts.connect')} para iniciar la consola.
+                  </p>
+                ) : consoleHistory.length === 0 ? (
+                  <div className="text-slate-500 space-y-0.5">
+                    <p>Connecting to {details.name}...</p>
+                    <p>
+                      Shell: /bin/{consoleShell}, User: {consoleUser}
+                    </p>
+                  </div>
+                ) : (
+                  consoleHistory.map((item, idx) => (
+                    <div key={idx} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-yellow-400 font-bold">
+                          # {item.cmd}
+                        </span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                            item.exitCode === 0
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-red-500/20 text-red-300'
+                          }`}
+                        >
+                          exit {item.exitCode}
+                        </span>
+                      </div>
+                      {item.output && (
+                        <pre className="whitespace-pre-wrap break-all text-slate-200 leading-relaxed">
+                          {item.output}
+                        </pre>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form onSubmit={handleRunConsole} className="flex gap-2">
+                <input
+                  type="text"
+                  value={consoleCmd}
+                  onChange={(e) => setConsoleCmd(e.target.value)}
+                  placeholder={t('inspector.consolePlaceholder')}
+                  disabled={consoleRunning || !consoleConnected}
+                  className="flex-1 rounded-xl border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 font-mono text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:opacity-50"
+                />
+                <button
+                  type="submit"
+                  disabled={consoleRunning || !consoleConnected || !consoleCmd.trim()}
+                  className="px-4 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {consoleRunning ? '...' : t('inspector.consoleRun')}
+                </button>
+              </form>
+            </div>
+          )
         ) : tab === 'overview' ? (
           <div className="space-y-4">
             {/* Live Monitoring Cards */}

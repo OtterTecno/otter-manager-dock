@@ -170,10 +170,10 @@ export class HostService {
     return { host, top };
   }
 
-  async execHostContainer(hostId, containerId, { command, shell }) {
+  async execHostContainer(hostId, containerId, { command, shell, user }) {
     const host = await this.hostRepository.findById(hostId);
     if (!host) return null;
-    const result = await execDockerContainerCommand(host, containerId, { command, shell });
+    const result = await execDockerContainerCommand(host, containerId, { command, shell, user });
     return { host, result };
   }
 }
