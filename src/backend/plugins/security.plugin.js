@@ -28,12 +28,13 @@ export async function securityPlugin(fastify) {
     return payload;
   });
 
-  fastify.decorate('requireAdmin', async function requireAdmin(request, reply) {
+  async function authenticateRequest(request, reply) {
     const token = request.cookies?.[SESSION_COOKIE_NAME];
     const auth = await fastify.authService.getSessionUser(token);
 
-    if (!auth || auth.user.role !== 'admin') {
-      return reply.code(401).send({ error: 'Authentication required' });
+    if (!auth) {
+      reply.code(401).send({ error: 'Authentication required' });
+      return null;
     }
 
     const method = request.method.toUpperCase();
@@ -47,12 +48,36 @@ export async function securityPlugin(fastify) {
         providedBuf.length !== expectedBuf.length ||
         !crypto.timingSafeEqual(providedBuf, expectedBuf)
       ) {
-        return reply.code(403).send({ error: 'Invalid CSRF token' });
+        reply.code(403).send({ error: 'Invalid CSRF token' });
+        return null;
       }
     }
 
     request.user = auth.user;
     request.session = auth.session;
+    return auth;
+  }
+
+  fastify.decorate('requireAuth', async function requireAuth(request, reply) {
+    await authenticateRequest(request, reply);
+  });
+
+  fastify.decorate('requireRoles', function requireRoles(allowedRoles) {
+    return async function roleGuard(request, reply) {
+      const auth = await authenticateRequest(request, reply);
+      if (!auth) return;
+      if (!allowedRoles.includes(auth.user.role)) {
+        return reply.code(403).send({ error: 'Insufficient permissions' });
+      }
+    };
+  });
+
+  fastify.decorate('requireAdmin', async function requireAdmin(request, reply) {
+    const auth = await authenticateRequest(request, reply);
+    if (!auth) return;
+    if (auth.user.role !== 'admin') {
+      return reply.code(403).send({ error: 'Admin role required' });
+    }
   });
 }
 

@@ -19,7 +19,7 @@ export async function userRoutes(fastify) {
           properties: {
             email: { type: 'string', format: 'email', maxLength: 160 },
             name: { type: 'string', minLength: 2, maxLength: 80 },
-            role: { type: 'string', enum: ['admin', 'operator'] },
+            role: { type: 'string', enum: ['admin', 'operator', 'auditor'] },
             password: { type: 'string', minLength: 8, maxLength: 128 }
           }
         }

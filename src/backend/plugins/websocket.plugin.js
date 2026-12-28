@@ -290,13 +290,18 @@ export async function websocketPlugin(fastify) {
     const token = cookies[SESSION_COOKIE_NAME];
     const auth = await fastify.authService.getSessionUser(token);
 
-    if (!auth || auth.user.role !== 'admin') {
+    if (!auth) {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
     }
 
     if (pathname === '/api/ws/exec') {
+      if (auth.user.role !== 'admin' && auth.user.role !== 'operator') {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       await handleExecUpgrade(fastify, req, socket, auth);
       return;
     }

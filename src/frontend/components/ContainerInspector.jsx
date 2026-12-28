@@ -178,6 +178,7 @@ export function ContainerInspector({
   loading,
   initialTab = 'logs',
   initialConsoleConfig = null,
+  readOnly = false,
   onUpdated,
   onClose
 }) {
@@ -468,20 +469,22 @@ export function ContainerInspector({
       {/* Tabs Bar */}
       {!showJson && (
         <div className="px-3 py-2 bg-white dark:bg-slate-900/60 border-b border-yellow-100 dark:border-slate-800 flex items-center gap-1 overflow-x-auto">
-          {TAB_IDS.map((tabId) => (
-            <button
-              key={tabId}
-              type="button"
-              onClick={() => setTab(tabId)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                tab === tabId
-                  ? 'bg-yellow-400 text-slate-900 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-yellow-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {t(`inspector.tabs.${tabId}`)}
-            </button>
-          ))}
+          {TAB_IDS.filter((id) => !(readOnly && (id === 'console' || id === 'edit'))).map(
+            (tabId) => (
+              <button
+                key={tabId}
+                type="button"
+                onClick={() => setTab(tabId)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                  tab === tabId
+                    ? 'bg-yellow-400 text-slate-900 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-yellow-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {t(`inspector.tabs.${tabId}`)}
+              </button>
+            )
+          )}
         </div>
       )}
 

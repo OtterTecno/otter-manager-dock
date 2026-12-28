@@ -7,11 +7,10 @@ export async function logRoutes(fastify) {
     loggers: fastify.loggers
   });
 
-  fastify.addHook('preHandler', fastify.requireAdmin);
-
   fastify.get(
     '/health',
     {
+      preHandler: [fastify.requireRoles(['admin', 'auditor'])],
       schema: {
         querystring: {
           type: 'object',
@@ -26,11 +25,12 @@ export async function logRoutes(fastify) {
     controller.listHealthLogs
   );
 
-  fastify.get('/files', controller.listFiles);
+  fastify.get('/files', { preHandler: [fastify.requireRoles(['admin', 'auditor'])] }, controller.listFiles);
 
   fastify.get(
     '/files/:fileName',
     {
+      preHandler: [fastify.requireRoles(['admin', 'auditor'])],
       schema: {
         params: {
           type: 'object',
@@ -58,6 +58,7 @@ export async function logRoutes(fastify) {
   fastify.post(
     '/settings',
     {
+      preHandler: [fastify.requireAdmin],
       schema: {
         body: {
           type: 'object',

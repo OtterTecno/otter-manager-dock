@@ -24,5 +24,5 @@ export async function authRoutes(fastify) {
 
   fastify.get('/me', controller.me);
 
-  fastify.post('/logout', { preHandler: [fastify.requireAdmin] }, controller.logout);
+  fastify.post('/logout', { preHandler: [fastify.requireAuth] }, controller.logout);
 }

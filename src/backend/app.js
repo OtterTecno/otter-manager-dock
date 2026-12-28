@@ -14,10 +14,12 @@ import { UserRepository } from './repositories/user.repository.js';
 import { HostRepository } from './repositories/host.repository.js';
 import { JobRepository } from './repositories/job.repository.js';
 import { SettingsRepository } from './repositories/settings.repository.js';
+import { GroupRepository } from './repositories/group.repository.js';
 import { ContainerService } from './services/container.service.js';
 import { AuthService } from './services/auth.service.js';
 import { UserService } from './services/user.service.js';
 import { HostService } from './services/host.service.js';
+import { GroupService } from './services/group.service.js';
 import { SchedulerService } from './services/scheduler.service.js';
 import { HealthLogService } from './services/health-log.service.js';
 import { CronLogService } from './services/cron-log.service.js';
@@ -31,6 +33,7 @@ import { userRoutes } from './routes/user.routes.js';
 import { hostRoutes } from './routes/host.routes.js';
 import { jobRoutes } from './routes/job.routes.js';
 import { logRoutes } from './routes/log.routes.js';
+import { groupRoutes } from './routes/group.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,6 +68,7 @@ export async function buildApp() {
   const hostRepository = new HostRepository(db);
   const jobRepository = new JobRepository(db);
   const settingsRepository = new SettingsRepository(db);
+  const groupRepository = new GroupRepository(db);
   const healthLogService = new HealthLogService({
     logDir: config.logDir,
     settingsRepository
@@ -101,6 +105,7 @@ export async function buildApp() {
   fastify.decorate('authService', new AuthService(userRepository, config.sessionTtlMs));
   fastify.decorate('userService', new UserService(userRepository));
   fastify.decorate('hostService', new HostService(hostRepository, healthLogService));
+  fastify.decorate('groupService', new GroupService(groupRepository));
   fastify.decorate('schedulerService', schedulerService);
   fastify.decorate('healthLogService', healthLogService);
   fastify.decorate('cronLogService', cronLogService);
@@ -132,6 +137,7 @@ export async function buildApp() {
   await fastify.register(userRoutes, { prefix: '/api/users' });
   await fastify.register(jobRoutes, { prefix: '/api/jobs' });
   await fastify.register(logRoutes, { prefix: '/api/logs' });
+  await fastify.register(groupRoutes, { prefix: '/api/groups' });
 
   // Serve compiled Frontend (Tailwind Admin) on the same server & port 4001
   if (fs.existsSync(distDir)) {

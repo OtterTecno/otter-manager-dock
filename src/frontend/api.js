@@ -71,6 +71,21 @@ export const api = {
     request(`/api/users/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     }),
+  getGroups: () => request('/api/groups'),
+  createGroup: (payload) =>
+    request('/api/groups', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  updateGroup: (id, payload) =>
+    request(`/api/groups/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  deleteGroup: (id) =>
+    request(`/api/groups/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
   getHosts: () => request('/api/hosts'),
   createHost: (payload) =>
     request('/api/hosts', {

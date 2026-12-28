@@ -4,13 +4,12 @@ import { createHostController } from '../controllers/host.controller.js';
 export async function hostRoutes(fastify) {
   const controller = createHostController(fastify.hostService);
 
-  fastify.addHook('preHandler', fastify.requireAdmin);
-
-  fastify.get('/', controller.list);
+  fastify.get('/', { preHandler: [fastify.requireAuth] }, controller.list);
 
   fastify.post(
     '/',
     {
+      preHandler: [fastify.requireAdmin],
       schema: {
         body: {
           type: 'object',
@@ -32,6 +31,7 @@ export async function hostRoutes(fastify) {
   fastify.post(
     '/:id/connection',
     {
+      preHandler: [fastify.requireAdmin],
       schema: {
         params: {
           type: 'object',
@@ -56,6 +56,7 @@ export async function hostRoutes(fastify) {
   fastify.delete(
     '/:id',
     {
+      preHandler: [fastify.requireAdmin],
       schema: {
         params: {
           type: 'object',
@@ -72,6 +73,7 @@ export async function hostRoutes(fastify) {
   fastify.get(
     '/:id/containers',
     {
+      preHandler: [fastify.requireAuth],
       schema: {
         params: {
           type: 'object',
@@ -96,6 +98,7 @@ export async function hostRoutes(fastify) {
   fastify.post(
     '/:id/containers/:containerId/action',
     {
+      preHandler: [fastify.requireRoles(['admin', 'operator'])],
       schema: {
         params: {
           type: 'object',
@@ -121,6 +124,7 @@ export async function hostRoutes(fastify) {
   fastify.delete(
     '/:id/containers/:containerId',
     {
+      preHandler: [fastify.requireRoles(['admin', 'operator'])],
       schema: {
         params: {
           type: 'object',
@@ -138,6 +142,7 @@ export async function hostRoutes(fastify) {
   fastify.get(
     '/:id/containers/:containerId/inspect',
     {
+      preHandler: [fastify.requireAuth],
       schema: {
         params: {
           type: 'object',
@@ -155,6 +160,7 @@ export async function hostRoutes(fastify) {
   fastify.get(
     '/:id/containers/:containerId/logs',
     {
+      preHandler: [fastify.requireAuth],
       schema: {
         params: {
           type: 'object',
@@ -180,6 +186,7 @@ export async function hostRoutes(fastify) {
   fastify.get(
     '/:id/containers/:containerId/stats',
     {
+      preHandler: [fastify.requireAuth],
       schema: {
         params: {
           type: 'object',
@@ -197,6 +204,7 @@ export async function hostRoutes(fastify) {
   fastify.get(
     '/:id/containers/:containerId/top',
     {
+      preHandler: [fastify.requireAuth],
       schema: {
         params: {
           type: 'object',
@@ -214,6 +222,7 @@ export async function hostRoutes(fastify) {
   fastify.post(
     '/:id/containers/:containerId/exec',
     {
+      preHandler: [fastify.requireRoles(['admin', 'operator'])],
       schema: {
         params: {
           type: 'object',
@@ -241,6 +250,7 @@ export async function hostRoutes(fastify) {
   fastify.post(
     '/:id/containers/:containerId/recreate',
     {
+      preHandler: [fastify.requireRoles(['admin', 'operator'])],
       schema: {
         params: {
           type: 'object',

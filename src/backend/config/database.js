@@ -19,7 +19,7 @@ export function createDatabase(dbPath) {
       id TEXT PRIMARY KEY,
       email TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role IN ('admin', 'operator')),
+      role TEXT NOT NULL CHECK (role IN ('admin', 'operator', 'auditor')),
       password_hash TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
@@ -65,7 +65,51 @@ export function createDatabase(dbPath) {
       value TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS groups (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS user_groups (
+      user_id TEXT NOT NULL,
+      group_id TEXT NOT NULL,
+      PRIMARY KEY (user_id, group_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS group_containers (
+      group_id TEXT NOT NULL,
+      container_name TEXT NOT NULL,
+      PRIMARY KEY (group_id, container_name),
+      FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE
+    );
   `);
+
+  // Safe migration: if existing users table CHECK constraint lacks 'auditor', rebuild it
+  const usersSqlRow = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get();
+  if (usersSqlRow?.sql && !usersSqlRow.sql.includes("'auditor'")) {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec(`
+      CREATE TABLE users_new (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('admin', 'operator', 'auditor')),
+        password_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO users_new SELECT id, email, name, role, password_hash, created_at FROM users;
+      DROP TABLE users;
+      ALTER TABLE users_new RENAME TO users;
+    `);
+    db.exec('PRAGMA foreign_keys = ON;');
+  }
 
   // Safe migration for existing SQLite databases created before last_checked_at
   const hostCols = db.prepare('PRAGMA table_info(docker_hosts)').all();

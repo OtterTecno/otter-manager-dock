@@ -72,10 +72,27 @@ export function createHostController(hostService) {
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
         }
+
+        let containers = result.containers;
+        let stats = result.stats;
+
+        if (request.user?.role === 'operator') {
+          const allowed = await request.server.groupService.getAllowedContainersForUser(
+            request.user.id
+          );
+          containers = containers.filter((c) => allowed.has(c.name));
+          const running = containers.filter((c) => c.status === 'running').length;
+          stats = {
+            total: containers.length,
+            running,
+            stopped: containers.length - running
+          };
+        }
+
         return reply.code(200).send({
           host: result.host,
-          data: result.containers,
-          stats: result.stats
+          data: containers,
+          stats
         });
       } catch (err) {
         return reply.code(502).send({ error: err.message });

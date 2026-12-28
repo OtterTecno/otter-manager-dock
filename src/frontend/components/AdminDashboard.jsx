@@ -65,7 +65,10 @@ function FieldLabel({ label, required = false, help }) {
 
 export function AdminDashboard({ user }) {
   const { t } = useI18n();
-  const [activeTab, setActiveTab] = useState('hosts');
+  const isAdmin = user?.role === 'admin';
+  const isAuditor = user?.role === 'auditor';
+  const canOperate = isAdmin || user?.role === 'operator';
+  const [activeTab, setActiveTab] = useState(user?.role === 'operator' ? 'containers' : 'hosts');
   const [hosts, setHosts] = useState([]);
   const [selectedHostId, setSelectedHostId] = useState('');
   const [wsConnected, setWsConnected] = useState(false);
@@ -87,6 +90,14 @@ export function AdminDashboard({ user }) {
   });
   const [containers, setContainers] = useState([]);
   const [users, setUsers] = useState([]);
+  const [groups, setGroups] = useState([]);
+  const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
+  const [newGroupForm, setNewGroupForm] = useState({
+    name: '',
+    description: '',
+    userIds: [],
+    containerNames: []
+  });
   const [stats, setStats] = useState({ total: 0, running: 0, stopped: 0, nodeVersion: '' });
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -137,15 +148,17 @@ export function AdminDashboard({ user }) {
     setLoading(true);
     setError('');
     try {
-      const [hostsRes, usersRes, jobsRes, logFilesRes] = await Promise.all([
+      const [hostsRes, usersRes, groupsRes, jobsRes, logFilesRes] = await Promise.all([
         api.getHosts(),
-        api.getUsers(),
-        api.getJobs(),
-        api.getLogFiles()
+        isAdmin ? api.getUsers() : Promise.resolve({ data: [] }),
+        isAdmin ? api.getGroups() : Promise.resolve({ data: [] }),
+        isAdmin ? api.getJobs() : Promise.resolve({ data: [] }),
+        isAdmin || isAuditor ? api.getLogFiles() : Promise.resolve({ data: [] })
       ]);
       const fetchedHosts = hostsRes.data || [];
       setHosts(fetchedHosts);
       setUsers(usersRes.data || []);
+      setGroups(groupsRes.data || []);
       setLogFiles(logFilesRes.data || []);
       if (logFilesRes.retentionDays !== undefined) {
         setLogRetentionDays(String(logFilesRes.retentionDays));
@@ -384,6 +397,27 @@ export function AdminDashboard({ user }) {
     }
   }
 
+  async function handleCreateGroup(e) {
+    e.preventDefault();
+    try {
+      await api.createGroup(newGroupForm);
+      setShowCreateGroupModal(false);
+      setNewGroupForm({ name: '', description: '', userIds: [], containerNames: [] });
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleDeleteGroup(groupId) {
+    try {
+      await api.deleteGroup(groupId);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function handleToggleJob(job) {
     try {
       await api.updateJob(job.id, { enabled: !job.enabled });
@@ -549,65 +583,71 @@ export function AdminDashboard({ user }) {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('users');
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'users'
-              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
-              }`}
-          >
-            <span className="inline-flex items-center gap-2.5">
-              <UsersIcon className="w-4 h-4" />
-              {t('nav.users')}
-            </span>
-            <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
-              {users.length}
-            </span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('users');
+                setMobileMenuOpen(false);
+              }}
+              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'users'
+                ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                }`}
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <UsersIcon className="w-4 h-4" />
+                {t('nav.users')}
+              </span>
+              <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
+                {users.length}
+              </span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('tools');
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'tools'
-              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
-              }`}
-          >
-            <span className="inline-flex items-center gap-2.5">
-              <WrenchIcon className="w-4 h-4" />
-              {t('nav.tools')}
-            </span>
-            <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
-              {logFiles.length}
-            </span>
-          </button>
+          {(isAdmin || isAuditor) && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('tools');
+                setMobileMenuOpen(false);
+              }}
+              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'tools'
+                ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                }`}
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <WrenchIcon className="w-4 h-4" />
+                {t('nav.tools')}
+              </span>
+              <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
+                {logFiles.length}
+              </span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('settings');
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'settings'
-              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
-              }`}
-          >
-            <span className="inline-flex items-center gap-2.5">
-              <SettingsIcon className="w-4 h-4" />
-              {t('nav.settings')}
-            </span>
-            <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
-              {jobs.filter((j) => j.enabled).length}
-            </span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('settings');
+                setMobileMenuOpen(false);
+              }}
+              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'settings'
+                ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                }`}
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <SettingsIcon className="w-4 h-4" />
+                {t('nav.settings')}
+              </span>
+              <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
+                {jobs.filter((j) => j.enabled).length}
+              </span>
+            </button>
+          )}
 
           <div className="pt-3 mt-3 border-t border-yellow-100 dark:border-slate-800 space-y-1">
             <div className="px-3.5 py-1.5 text-slate-500 dark:text-slate-400 text-xs">
@@ -719,7 +759,7 @@ export function AdminDashboard({ user }) {
             </span>
             <ThemeToggle />
             <LanguageSwitcher />
-            {activeTab === 'hosts' ? (
+            {activeTab === 'hosts' && isAdmin ? (
               <button
                 type="button"
                 onClick={() => setShowCreateHostModal(true)}
@@ -729,7 +769,7 @@ export function AdminDashboard({ user }) {
                 <span>{t('hosts.addShort').replace('+ ', '')}</span>
                 <span className="hidden sm:inline">{t('hosts.addLong')}</span>
               </button>
-            ) : activeTab === 'containers' ? (
+            ) : activeTab === 'containers' && isAdmin ? (
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
@@ -739,7 +779,7 @@ export function AdminDashboard({ user }) {
                 <span>{t('containers.newShort').replace('+ ', '')}</span>
                 <span className="hidden sm:inline">{t('containers.newLong')}</span>
               </button>
-            ) : activeTab === 'users' ? (
+            ) : activeTab === 'users' && isAdmin ? (
               <button
                 type="button"
                 onClick={() => setShowCreateUserModal(true)}
@@ -995,45 +1035,51 @@ export function AdminDashboard({ user }) {
                               <CubeIcon className="w-4 h-4" />
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenHostLogs(h)}
-                            title={t('settings.viewHostLogs')}
-                            aria-label={t('settings.viewHostLogs')}
-                            className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 hover:bg-yellow-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center transition cursor-pointer"
-                          >
-                            <FileTextIcon className="w-4 h-4" />
-                          </button>
-                          {h.status === 'connected' ? (
+                          {(isAdmin || isAuditor) && (
                             <button
                               type="button"
-                              onClick={() => handleHostConnection(h.id, 'disconnect')}
-                              title={t('hosts.disconnect')}
-                              aria-label={t('hosts.disconnect')}
-                              className="w-9 h-9 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 inline-flex items-center justify-center transition cursor-pointer"
+                              onClick={() => handleOpenHostLogs(h)}
+                              title={t('settings.viewHostLogs')}
+                              aria-label={t('settings.viewHostLogs')}
+                              className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 hover:bg-yellow-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center transition cursor-pointer"
                             >
-                              <UnlinkIcon className="w-4 h-4" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleHostConnection(h.id, 'connect')}
-                              title={t('hosts.connect')}
-                              aria-label={t('hosts.connect')}
-                              className="w-9 h-9 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 inline-flex items-center justify-center transition cursor-pointer"
-                            >
-                              <LinkIcon className="w-4 h-4" />
+                              <FileTextIcon className="w-4 h-4" />
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => setDeleteHostTarget(h)}
-                            title={t('common.delete')}
-                            aria-label={t('common.delete')}
-                            className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 inline-flex items-center justify-center transition cursor-pointer"
-                          >
-                            <TrashIcon className="w-4 h-4" />
-                          </button>
+                          {isAdmin && (
+                            <>
+                              {h.status === 'connected' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleHostConnection(h.id, 'disconnect')}
+                                  title={t('hosts.disconnect')}
+                                  aria-label={t('hosts.disconnect')}
+                                  className="w-9 h-9 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 inline-flex items-center justify-center transition cursor-pointer"
+                                >
+                                  <UnlinkIcon className="w-4 h-4" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleHostConnection(h.id, 'connect')}
+                                  title={t('hosts.connect')}
+                                  aria-label={t('hosts.connect')}
+                                  className="w-9 h-9 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 inline-flex items-center justify-center transition cursor-pointer"
+                                >
+                                  <LinkIcon className="w-4 h-4" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setDeleteHostTarget(h)}
+                                title={t('common.delete')}
+                                aria-label={t('common.delete')}
+                                className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 inline-flex items-center justify-center transition cursor-pointer"
+                              >
+                                <TrashIcon className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1392,87 +1438,91 @@ export function AdminDashboard({ user }) {
                                     >
                                       <FileTextIcon className="w-4 h-4" />
                                     </button>
-                                    <button
-                                      type="button"
-                                      disabled={c.status !== 'running'}
-                                      onClick={() => handleToggleInspectContainer(c, 'console')}
-                                      title={
-                                        c.status !== 'running'
-                                          ? t('inspector.consoleStopped')
-                                          : t('inspector.tabs.console')
-                                      }
-                                      aria-label={t('inspector.tabs.console')}
-                                      className={`p-1 transition ${
-                                        c.status !== 'running'
-                                          ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
-                                          : isInspected && inspectedContainer.tab === 'console'
-                                            ? 'text-yellow-500 cursor-pointer'
-                                            : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400 cursor-pointer'
-                                      }`}
-                                    >
-                                      <TerminalIcon className="w-4 h-4" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={c.status === 'running'}
-                                      onClick={() => handleToggleInspectContainer(c, 'edit')}
-                                      title={
-                                        c.status === 'running'
-                                          ? t('inspector.editor.mustBeStopped')
-                                          : t('inspector.tabs.edit')
-                                      }
-                                      aria-label={t('inspector.tabs.edit')}
-                                      className={`p-1 transition ${
-                                        c.status === 'running'
-                                          ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
-                                          : isInspected && inspectedContainer.tab === 'edit'
-                                            ? 'text-yellow-500 cursor-pointer'
-                                            : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400 cursor-pointer'
-                                      }`}
-                                    >
-                                      <EditIcon className="w-4 h-4" />
-                                    </button>
-                                    {c.status === 'running' ? (
+                                    {canOperate && (
                                       <>
                                         <button
                                           type="button"
-                                          onClick={() => handleAction(c.id, 'restart')}
-                                          title="Restart"
-                                          aria-label="Restart"
-                                          className="p-1 text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400 transition cursor-pointer"
+                                          disabled={c.status !== 'running'}
+                                          onClick={() => handleToggleInspectContainer(c, 'console')}
+                                          title={
+                                            c.status !== 'running'
+                                              ? t('inspector.consoleStopped')
+                                              : t('inspector.tabs.console')
+                                          }
+                                          aria-label={t('inspector.tabs.console')}
+                                          className={`p-1 transition ${
+                                            c.status !== 'running'
+                                              ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
+                                              : isInspected && inspectedContainer.tab === 'console'
+                                                ? 'text-yellow-500 cursor-pointer'
+                                                : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400 cursor-pointer'
+                                          }`}
                                         >
-                                          <RefreshIcon className="w-4 h-4" />
+                                          <TerminalIcon className="w-4 h-4" />
                                         </button>
                                         <button
                                           type="button"
-                                          onClick={() => handleAction(c.id, 'stop')}
-                                          title={t('containers.stop')}
-                                          aria-label={t('containers.stop')}
-                                          className="p-1 text-amber-600 dark:text-yellow-400 hover:text-amber-700 dark:hover:text-yellow-300 transition cursor-pointer"
+                                          disabled={c.status === 'running'}
+                                          onClick={() => handleToggleInspectContainer(c, 'edit')}
+                                          title={
+                                            c.status === 'running'
+                                              ? t('inspector.editor.mustBeStopped')
+                                              : t('inspector.tabs.edit')
+                                          }
+                                          aria-label={t('inspector.tabs.edit')}
+                                          className={`p-1 transition ${
+                                            c.status === 'running'
+                                              ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
+                                              : isInspected && inspectedContainer.tab === 'edit'
+                                                ? 'text-yellow-500 cursor-pointer'
+                                                : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400 cursor-pointer'
+                                          }`}
                                         >
-                                          <StopIcon className="w-3.5 h-3.5" />
+                                          <EditIcon className="w-4 h-4" />
+                                        </button>
+                                        {c.status === 'running' ? (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleAction(c.id, 'restart')}
+                                              title="Restart"
+                                              aria-label="Restart"
+                                              className="p-1 text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400 transition cursor-pointer"
+                                            >
+                                              <RefreshIcon className="w-4 h-4" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleAction(c.id, 'stop')}
+                                              title={t('containers.stop')}
+                                              aria-label={t('containers.stop')}
+                                              className="p-1 text-amber-600 dark:text-yellow-400 hover:text-amber-700 dark:hover:text-yellow-300 transition cursor-pointer"
+                                            >
+                                              <StopIcon className="w-3.5 h-3.5" />
+                                            </button>
+                                          </>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleAction(c.id, 'start')}
+                                            title={t('containers.start')}
+                                            aria-label={t('containers.start')}
+                                            className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition cursor-pointer"
+                                          >
+                                            <PlayIcon className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => setDeleteTarget(c)}
+                                          title={t('common.delete')}
+                                          aria-label={t('common.delete')}
+                                          className="p-1 text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 transition cursor-pointer"
+                                        >
+                                          <TrashIcon className="w-4 h-4" />
                                         </button>
                                       </>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleAction(c.id, 'start')}
-                                        title={t('containers.start')}
-                                        aria-label={t('containers.start')}
-                                        className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition cursor-pointer"
-                                      >
-                                        <PlayIcon className="w-3.5 h-3.5" />
-                                      </button>
                                     )}
-                                    <button
-                                      type="button"
-                                      onClick={() => setDeleteTarget(c)}
-                                      title={t('common.delete')}
-                                      aria-label={t('common.delete')}
-                                      className="p-1 text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 transition cursor-pointer"
-                                    >
-                                      <TrashIcon className="w-4 h-4" />
-                                    </button>
                                   </div>
                                 </td>
                               </tr>
@@ -1488,6 +1538,7 @@ export function AdminDashboard({ user }) {
                                       loading={inspectedContainer.loading}
                                       initialTab={inspectedContainer.tab}
                                       initialConsoleConfig={terminalSession}
+                                      readOnly={isAuditor}
                                       onUpdated={loadData}
                                       onClose={() => {
                                         setTerminalSession(null);
@@ -1598,6 +1649,107 @@ export function AdminDashboard({ user }) {
                     </tbody>
                   </table>
                 </div>
+              </section>
+
+              {/* Access Groups Section */}
+              <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold text-slate-900 dark:text-white">
+                      Grupos de Acceso (Operadores → Contenedores)
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Los usuarios con rol Operator solo verán y operarán los contenedores asignados a sus grupos.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateGroupModal(true)}
+                    className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs px-3.5 py-2 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <PlusIcon className="w-3.5 h-3.5" />
+                    Nuevo Grupo
+                  </button>
+                </div>
+
+                {groups.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-4">
+                    No hay grupos creados todavía.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {groups.map((g) => (
+                      <div
+                        key={g.id}
+                        className="rounded-xl border border-yellow-100 dark:border-slate-800 bg-yellow-50/30 dark:bg-slate-800/40 p-4 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h4 className="font-bold text-sm text-slate-900 dark:text-white">
+                              {g.name}
+                            </h4>
+                            {g.description && (
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
+                                {g.description}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteGroup(g.id)}
+                            title={t('common.delete')}
+                            className="p-1 text-red-500 hover:text-red-400 cursor-pointer"
+                          >
+                            <TrashIcon className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="text-xs space-y-1">
+                          <p className="font-bold text-slate-600 dark:text-slate-300">
+                            Operadores ({g.userIds.length}):
+                          </p>
+                          <div className="flex flex-wrap gap-1">
+                            {g.userIds.length === 0 ? (
+                              <span className="text-slate-400">—</span>
+                            ) : (
+                              g.userIds.map((uid) => {
+                                const uObj = users.find((u) => u.id === uid);
+                                return (
+                                  <span
+                                    key={uid}
+                                    className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-700 dark:text-sky-300 font-semibold text-[11px]"
+                                  >
+                                    {uObj ? uObj.email : uid}
+                                  </span>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="text-xs space-y-1">
+                          <p className="font-bold text-slate-600 dark:text-slate-300">
+                            Contenedores ({g.containerNames.length}):
+                          </p>
+                          <div className="flex flex-wrap gap-1">
+                            {g.containerNames.length === 0 ? (
+                              <span className="text-slate-400">—</span>
+                            ) : (
+                              g.containerNames.map((cn) => (
+                                <span
+                                  key={cn}
+                                  className="px-2 py-0.5 rounded bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300 font-mono font-bold text-[11px]"
+                                >
+                                  {cn}
+                                </span>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
             </>
           ) : activeTab === 'settings' ? (
@@ -2241,6 +2393,7 @@ export function AdminDashboard({ user }) {
                     className={selectClass}
                   >
                     <option value="operator">Operator</option>
+                    <option value="auditor">Auditor (solo lectura)</option>
                     <option value="admin">Admin</option>
                   </select>
                 </div>
@@ -2305,6 +2458,132 @@ export function AdminDashboard({ user }) {
                 {t('common.delete')}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Group Modal */}
+      {showCreateGroupModal && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
+            <div className="bg-yellow-400 px-6 py-4 flex items-center justify-between sticky top-0">
+              <h3 className="font-bold text-slate-900">Nuevo Grupo de Acceso</h3>
+              <button
+                type="button"
+                onClick={() => setShowCreateGroupModal(false)}
+                className="w-8 h-8 rounded-lg bg-white/70 hover:bg-white text-slate-900 flex items-center justify-center cursor-pointer"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateGroup} className="p-6 space-y-4">
+              <div>
+                <FieldLabel label="Nombre del grupo" required />
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={newGroupForm.name}
+                  onChange={(e) => setNewGroupForm({ ...newGroupForm, name: e.target.value })}
+                  placeholder="Equipo Backend"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <FieldLabel label="Descripción" />
+                <input
+                  type="text"
+                  value={newGroupForm.description}
+                  onChange={(e) =>
+                    setNewGroupForm({ ...newGroupForm, description: e.target.value })
+                  }
+                  placeholder="Acceso solo a contenedores de API"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <FieldLabel label="Operadores asignados" />
+                <div className="rounded-xl border border-yellow-200 dark:border-slate-700 p-3 max-h-36 overflow-y-auto space-y-2 text-xs">
+                  {users.filter((u) => u.role === 'operator').length === 0 ? (
+                    <p className="text-slate-400">
+                      Crea primero un usuario con rol Operator para asignarlo aquí.
+                    </p>
+                  ) : (
+                    users
+                      .filter((u) => u.role === 'operator')
+                      .map((op) => {
+                        const checked = newGroupForm.userIds.includes(op.id);
+                        return (
+                          <label
+                            key={op.id}
+                            className="flex items-center gap-2 cursor-pointer text-slate-800 dark:text-slate-200"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? [...newGroupForm.userIds, op.id]
+                                  : newGroupForm.userIds.filter((id) => id !== op.id);
+                                setNewGroupForm({ ...newGroupForm, userIds: next });
+                              }}
+                            />
+                            <span className="font-semibold">{op.name}</span>
+                            <span className="text-slate-400">({op.email})</span>
+                          </label>
+                        );
+                      })
+                  )}
+                </div>
+              </div>
+              <div>
+                <FieldLabel label="Contenedores permitidos" />
+                <div className="rounded-xl border border-yellow-200 dark:border-slate-700 p-3 max-h-40 overflow-y-auto space-y-2 text-xs font-mono">
+                  {containers.length === 0 ? (
+                    <p className="text-slate-400 font-sans">
+                      Conecta un host Docker para seleccionar contenedores.
+                    </p>
+                  ) : (
+                    containers.map((c) => {
+                      const checked = newGroupForm.containerNames.includes(c.name);
+                      return (
+                        <label
+                          key={c.id}
+                          className="flex items-center gap-2 cursor-pointer text-slate-800 dark:text-slate-200"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...newGroupForm.containerNames, c.name]
+                                : newGroupForm.containerNames.filter((n) => n !== c.name);
+                              setNewGroupForm({ ...newGroupForm, containerNames: next });
+                            }}
+                          />
+                          <span>{c.name}</span>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateGroupModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-sm font-bold cursor-pointer"
+                >
+                  {t('common.save')}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
