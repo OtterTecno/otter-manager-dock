@@ -26,7 +26,7 @@ export class JobRepository extends BaseRepository {
         HOST_HEALTH_JOB_ID,
         'Verificación de conexión de Hosts',
         'Comprueba periódicamente si cada host Docker registrado responde y actualiza su estado.',
-        0,
+        1,
         30,
         new Date().toISOString()
       );

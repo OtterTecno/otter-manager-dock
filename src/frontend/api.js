@@ -95,5 +95,20 @@ export const api = {
   runJobNow: (id) =>
     request(`/api/jobs/${encodeURIComponent(id)}/run`, {
       method: 'POST'
+    }),
+  getHealthLogs: (params = {}) => {
+    const query = new URLSearchParams();
+    if (params.hostId) query.set('hostId', params.hostId);
+    if (params.limit) query.set('limit', String(params.limit));
+    const qs = query.toString();
+    return request(`/api/logs/health${qs ? `?${qs}` : ''}`);
+  },
+  getLogFiles: () => request('/api/logs/files'),
+  getLogFileEntries: (fileName, limit = 200) =>
+    request(`/api/logs/files/${encodeURIComponent(fileName)}?limit=${limit}`),
+  updateLogSettings: (retentionDays) =>
+    request('/api/logs/settings', {
+      method: 'POST',
+      body: JSON.stringify({ retentionDays })
     })
 };

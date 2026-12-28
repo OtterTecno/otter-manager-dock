@@ -8,8 +8,23 @@ export function createAuthController(authService) {
       const { email, password } = request.body;
       const result = await authService.login(email, password);
       if (!result) {
+        request.server.auditLogService?.writeAudit({
+          level: 'warn',
+          action: 'LOGIN_FAILED',
+          user: email,
+          ip: request.ip,
+          message: 'Intento de inicio de sesión fallido'
+        });
         return reply.code(401).send({ error: 'Invalid credentials' });
       }
+
+      request.server.auditLogService?.writeAudit({
+        level: 'info',
+        action: 'LOGIN',
+        user: result.user.email,
+        ip: request.ip,
+        message: 'Inicio de sesión exitoso'
+      });
 
       reply.setCookie(
         SESSION_COOKIE_NAME,
@@ -40,6 +55,13 @@ export function createAuthController(authService) {
       if (token) {
         await authService.logout(token);
       }
+      request.server.auditLogService?.writeAudit({
+        level: 'info',
+        action: 'LOGOUT',
+        user: request.user?.email || 'unknown',
+        ip: request.ip,
+        message: 'Cierre de sesión'
+      });
       reply.clearCookie(SESSION_COOKIE_NAME, {
         path: '/',
         httpOnly: true,

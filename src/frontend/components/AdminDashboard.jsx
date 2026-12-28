@@ -18,7 +18,8 @@ import {
   CloseIcon,
   HelpCircleIcon,
   SettingsIcon,
-  RefreshIcon
+  RefreshIcon,
+  FileTextIcon
 } from './Icons.jsx';
 
 function FieldLabel({ label, required = false, help }) {
@@ -64,6 +65,19 @@ export function AdminDashboard({ user }) {
   const [jobs, setJobs] = useState([]);
   const [jobIntervals, setJobIntervals] = useState({});
   const [runningJobId, setRunningJobId] = useState('');
+  const [logFiles, setLogFiles] = useState([]);
+  const [logRetentionDays, setLogRetentionDays] = useState('7');
+  const [expandedLogFile, setExpandedLogFile] = useState({
+    fileName: '',
+    entries: [],
+    loading: false
+  });
+  const [logViewerModal, setLogViewerModal] = useState({
+    title: '',
+    subtitle: '',
+    entries: [],
+    loading: false
+  });
   const [containers, setContainers] = useState([]);
   const [users, setUsers] = useState([]);
   const [stats, setStats] = useState({ total: 0, running: 0, stopped: 0, nodeVersion: '' });
@@ -106,17 +120,22 @@ export function AdminDashboard({ user }) {
     setLoading(true);
     setError('');
     try {
-      const [hostsRes, listRes, statsRes, usersRes, jobsRes] = await Promise.all([
+      const [hostsRes, listRes, statsRes, usersRes, jobsRes, logFilesRes] = await Promise.all([
         api.getHosts(),
         api.getContainers({ status: statusFilter, search }),
         api.getStats(),
         api.getUsers(),
-        api.getJobs()
+        api.getJobs(),
+        api.getLogFiles()
       ]);
       setHosts(hostsRes.data || []);
       setContainers(listRes.data || []);
       setStats(statsRes.data || { total: 0, running: 0, stopped: 0, nodeVersion: '' });
       setUsers(usersRes.data || []);
+      setLogFiles(logFilesRes.data || []);
+      if (logFilesRes.retentionDays !== undefined) {
+        setLogRetentionDays(String(logFilesRes.retentionDays));
+      }
       const fetchedJobs = jobsRes.data || [];
       setJobs(fetchedJobs);
       setJobIntervals((prev) => {
@@ -332,6 +351,55 @@ export function AdminDashboard({ user }) {
       setError(err.message);
     } finally {
       setRunningJobId('');
+    }
+  }
+
+  async function handleSaveRetentionDays() {
+    try {
+      const days = Number(logRetentionDays);
+      if (!Number.isInteger(days) || days < 1 || days > 365) {
+        setError('Los días de retención deben ser un entero entre 1 y 365.');
+        return;
+      }
+      await api.updateLogSettings(days);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleOpenHostLogs(host) {
+    setLogViewerModal({
+      title: `${t('settings.viewHostLogs')} — ${host.name}`,
+      subtitle: `${host.protocol}://${host.host}`,
+      entries: [],
+      loading: true
+    });
+    try {
+      const res = await api.getHealthLogs({ hostId: host.id, limit: 100 });
+      setLogViewerModal((prev) => ({ ...prev, entries: res.data || [], loading: false }));
+    } catch (err) {
+      setLogViewerModal({ title: '', subtitle: '', entries: [], loading: false });
+      setError(err.message);
+    }
+  }
+
+  async function handleToggleLogFile(file) {
+    if (expandedLogFile.fileName === file.fileName) {
+      setExpandedLogFile({ fileName: '', entries: [], loading: false });
+      return;
+    }
+    setExpandedLogFile({ fileName: file.fileName, entries: [], loading: true });
+    try {
+      const res = await api.getLogFileEntries(file.fileName, 200);
+      setExpandedLogFile({
+        fileName: file.fileName,
+        entries: res.data || [],
+        loading: false
+      });
+    } catch (err) {
+      setExpandedLogFile({ fileName: '', entries: [], loading: false });
+      setError(err.message);
     }
   }
 
@@ -824,6 +892,15 @@ export function AdminDashboard({ user }) {
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenHostLogs(h)}
+                            title={t('settings.viewHostLogs')}
+                            aria-label={t('settings.viewHostLogs')}
+                            className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 hover:bg-yellow-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center transition cursor-pointer"
+                          >
+                            <FileTextIcon className="w-4 h-4" />
+                          </button>
                           {h.status === 'connected' ? (
                             <button
                               type="button"
@@ -1313,10 +1390,242 @@ export function AdminDashboard({ user }) {
                   </div>
                 </div>
               ))}
+
+              {/* Health Logs Rotation & Viewer Card */}
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-4 lg:col-span-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 shrink-0 rounded-xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center">
+                      <FileTextIcon className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-slate-900 dark:text-white">
+                        {t('settings.logsTitle')}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {t('settings.logsSubtitle')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-end gap-2">
+                    <div className="w-40">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                        {t('settings.retentionDaysLabel')}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={logRetentionDays}
+                        onChange={(e) => setLogRetentionDays(e.target.value)}
+                        className="w-full rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50/20 dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSaveRetentionDays}
+                      className="px-4 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer h-[38px]"
+                    >
+                      {t('settings.saveInterval')}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-yellow-100 dark:border-slate-800">
+                  {logFiles.length === 0 ? (
+                    <p className="text-slate-400 text-sm text-center py-6">
+                      {t('settings.noLogFiles')}
+                    </p>
+                  ) : (
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead>
+                        <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-100 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                          <th className="px-4 py-3">{t('settings.colType')}</th>
+                          <th className="px-4 py-3">{t('settings.colFile')}</th>
+                          <th className="px-4 py-3">{t('settings.colDate')}</th>
+                          <th className="px-4 py-3">{t('settings.colSize')}</th>
+                          <th className="px-4 py-3 text-right">{t('common.actions')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-yellow-100 dark:divide-slate-800">
+                        {logFiles.map((file) => {
+                          const isExpanded = expandedLogFile.fileName === file.fileName;
+                          return (
+                            <React.Fragment key={file.fileName}>
+                              <tr className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/40 transition">
+                                <td className="px-4 py-3">
+                                  <span className="px-2.5 py-1 rounded-full text-xs font-bold uppercase bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300">
+                                    {file.type}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-800 dark:text-slate-200">
+                                  {file.fileName}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
+                                  {file.date}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">
+                                  {file.sizeBytes >= 1024
+                                    ? `${(file.sizeBytes / 1024).toFixed(1)} KB`
+                                    : `${file.sizeBytes} B`}
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleLogFile(file)}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                                      isExpanded
+                                        ? 'bg-slate-900 dark:bg-yellow-400 text-white dark:text-slate-900'
+                                        : 'bg-yellow-400 hover:bg-yellow-500 text-slate-900'
+                                    }`}
+                                  >
+                                    <FileTextIcon className="w-3.5 h-3.5" />
+                                    {isExpanded ? t('common.close') : t('settings.viewLogsBtn')}
+                                  </button>
+                                </td>
+                              </tr>
+                              {isExpanded && (
+                                <tr>
+                                  <td colSpan="5" className="p-3 bg-slate-950">
+                                    <div className="max-h-72 overflow-y-auto font-mono text-xs text-slate-100 space-y-1.5 p-2">
+                                      {expandedLogFile.loading ? (
+                                        <p className="text-slate-400 text-center py-4">
+                                          Cargando logs...
+                                        </p>
+                                      ) : expandedLogFile.entries.length === 0 ? (
+                                        <p className="text-slate-400 text-center py-4">
+                                          {t('settings.noLogs')}
+                                        </p>
+                                      ) : (
+                                        expandedLogFile.entries.map((entry, idx) => (
+                                          <div
+                                            key={`${entry.timestamp}-${idx}`}
+                                            className="flex flex-wrap items-center gap-2 border-b border-slate-800/80 pb-1.5 last:border-b-0 last:pb-0"
+                                          >
+                                            <span className="text-slate-400">
+                                              {entry.timestampLocal ||
+                                                new Date(entry.timestamp).toLocaleString()}
+                                            </span>
+                                            {entry.gmt && (
+                                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">
+                                                {entry.gmt}
+                                              </span>
+                                            )}
+                                            <span
+                                              className={`px-1.5 py-0.5 rounded font-bold uppercase text-[10px] ${
+                                                entry.level === 'error'
+                                                  ? 'bg-red-500/20 text-red-300'
+                                                  : entry.level === 'warn'
+                                                    ? 'bg-amber-500/20 text-amber-300'
+                                                    : 'bg-emerald-500/20 text-emerald-300'
+                                              }`}
+                                            >
+                                              {entry.level || 'info'}
+                                            </span>
+                                            {(entry.hostName || entry.jobName || entry.action) && (
+                                              <span className="text-yellow-300 font-bold">
+                                                {entry.hostName || entry.jobName || entry.action}
+                                              </span>
+                                            )}
+                                            {entry.user && (
+                                              <span className="text-sky-300 font-semibold">
+                                                {entry.user}
+                                              </span>
+                                            )}
+                                            {entry.durationMs !== undefined && (
+                                              <span className="text-slate-400">
+                                                ({entry.durationMs}ms)
+                                              </span>
+                                            )}
+                                            <span className="text-slate-400">[{entry.source}]</span>
+                                            <span className="text-slate-200 break-all">
+                                              {entry.message}
+                                            </span>
+                                          </div>
+                                        ))
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
             </section>
           )}
         </div>
       </main>
+
+      {/* Log Viewer Modal (Host or File) */}
+      {logViewerModal.title && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="bg-yellow-400 px-6 py-4 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileTextIcon className="w-5 h-5 text-slate-900" />
+                <div className="min-w-0">
+                  <h3 className="font-bold text-slate-900 truncate">{logViewerModal.title}</h3>
+                  <p className="text-xs font-mono text-slate-800/80 truncate">
+                    {logViewerModal.subtitle}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setLogViewerModal({ title: '', subtitle: '', entries: [], loading: false })
+                }
+                className="w-8 h-8 rounded-lg bg-white/70 hover:bg-white text-slate-900 flex items-center justify-center cursor-pointer"
+              >
+                <CloseIcon className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 sm:p-6 overflow-y-auto flex-1 bg-slate-950 text-slate-100 font-mono text-xs space-y-2">
+              {logViewerModal.loading ? (
+                <p className="text-slate-400 text-center py-6">Cargando logs...</p>
+              ) : logViewerModal.entries.length === 0 ? (
+                <p className="text-slate-400 text-center py-6">{t('settings.noLogs')}</p>
+              ) : (
+                logViewerModal.entries.map((entry, idx) => (
+                  <div
+                    key={`${entry.timestamp}-${idx}`}
+                    className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-2 last:border-b-0"
+                  >
+                    <span className="text-slate-400">
+                      {entry.timestampLocal || new Date(entry.timestamp).toLocaleString()}
+                    </span>
+                    {entry.gmt && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">
+                        {entry.gmt}
+                      </span>
+                    )}
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-bold uppercase text-[10px] ${
+                        entry.status === 'connected'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-red-500/20 text-red-300'
+                      }`}
+                    >
+                      {entry.status === 'connected' ? 'ONLINE' : 'OFFLINE'}
+                    </span>
+                    {entry.hostName && (
+                      <span className="text-yellow-300 font-bold">{entry.hostName}</span>
+                    )}
+                    <span className="text-slate-400">[{entry.source}]</span>
+                    <span className="text-slate-200 break-all">{entry.message}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Create Host Modal */}
       {showCreateHostModal && (

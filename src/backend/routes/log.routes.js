@@ -2,7 +2,10 @@
 import { createLogController } from '../controllers/log.controller.js';
 
 export async function logRoutes(fastify) {
-  const controller = createLogController(fastify.healthLogService);
+  const controller = createLogController({
+    healthLogService: fastify.healthLogService,
+    loggers: fastify.loggers
+  });
 
   fastify.addHook('preHandler', fastify.requireAdmin);
 
@@ -21,6 +24,35 @@ export async function logRoutes(fastify) {
       }
     },
     controller.listHealthLogs
+  );
+
+  fastify.get('/files', controller.listFiles);
+
+  fastify.get(
+    '/files/:fileName',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['fileName'],
+          properties: {
+            fileName: {
+              type: 'string',
+              maxLength: 80,
+              pattern: '^[a-z0-9-]+-\\d{4}-\\d{2}-\\d{2}\\.log$'
+            }
+          }
+        },
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            limit: { type: 'integer', minimum: 1, maximum: 500 }
+          }
+        }
+      }
+    },
+    controller.readFile
   );
 
   fastify.post(

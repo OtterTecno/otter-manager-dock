@@ -139,7 +139,18 @@ export const translations = {
       lastResult: 'Resultado',
       runNow: 'Ejecutar ahora',
       running: 'Ejecutando...',
-      saveInterval: 'Guardar'
+      saveInterval: 'Guardar',
+      logsTitle: 'Archivos de Log (Rotación diaria)',
+      logsSubtitle: 'Archivos generados en config/log/ ordenados por día con retención configurable',
+      retentionDaysLabel: 'Retención de logs (días)',
+      colType: 'Tipo',
+      colFile: 'Archivo',
+      colDate: 'Día',
+      colSize: 'Tamaño',
+      viewLogsBtn: 'Ver logs',
+      noLogFiles: 'No hay archivos de log creados todavía.',
+      noLogs: 'Aún no hay registros en este archivo.',
+      viewHostLogs: 'Ver logs de health'
     }
   },
   en: {
@@ -282,7 +293,18 @@ export const translations = {
       lastResult: 'Result',
       runNow: 'Run now',
       running: 'Running...',
-      saveInterval: 'Save'
+      saveInterval: 'Save',
+      logsTitle: 'Log Files (Daily Rotation)',
+      logsSubtitle: 'Files generated in config/log/ ordered by day with configurable retention',
+      retentionDaysLabel: 'Log retention (days)',
+      colType: 'Type',
+      colFile: 'File',
+      colDate: 'Day',
+      colSize: 'Size',
+      viewLogsBtn: 'View logs',
+      noLogFiles: 'No log files created yet.',
+      noLogs: 'No log entries in this file yet.',
+      viewHostLogs: 'View health logs'
     }
   }
 };

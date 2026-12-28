@@ -11,6 +11,13 @@ export function createJobController(schedulerService) {
       if (!updated) {
         return reply.code(404).send({ error: 'Proceso no encontrado' });
       }
+      request.server.auditLogService?.writeAudit({
+        level: 'info',
+        action: 'CONFIG_JOB_UPDATE',
+        user: request.user?.email,
+        ip: request.ip,
+        message: `Configuración actualizada para ${updated.name}: activo=${updated.enabled}, intervalo=${updated.intervalSeconds}s`
+      });
       return reply.code(200).send({ data: updated });
     },
 
@@ -19,6 +26,13 @@ export function createJobController(schedulerService) {
       if (!result) {
         return reply.code(404).send({ error: 'Proceso no encontrado' });
       }
+      request.server.auditLogService?.writeAudit({
+        level: result.lastStatus === 'ok' ? 'info' : 'error',
+        action: 'JOB_RUN_MANUAL',
+        user: request.user?.email,
+        ip: request.ip,
+        message: `Ejecución manual de ${result.name}: ${result.lastStatus}`
+      });
       return reply.code(200).send({ data: result });
     }
   };
