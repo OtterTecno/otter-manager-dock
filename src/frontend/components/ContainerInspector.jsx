@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../api.js';
 import { useI18n } from '../i18n/I18nContext.jsx';
-import { CubeIcon, CloseIcon, RefreshIcon } from './Icons.jsx';
+import { CubeIcon, CloseIcon, RefreshIcon, CopyIcon, CheckIcon } from './Icons.jsx';
 
 const TAB_IDS = [
   'logs',
   'overview',
+  'image',
+  'processes',
   'network',
   'mounts',
   'env',
@@ -45,30 +47,114 @@ export function ContainerInspector({
   const [logs, setLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsError, setLogsError] = useState('');
+  const [liveLogs, setLiveLogs] = useState(true);
+  const [liveStats, setLiveStats] = useState(null);
+  const [cpuHistory, setCpuHistory] = useState([]);
+  const [topData, setTopData] = useState({ titles: [], processes: [] });
+  const [topLoading, setTopLoading] = useState(false);
+  const [topError, setTopError] = useState('');
+  const [copiedKey, setCopiedKey] = useState('');
+  const [expandedLayer, setExpandedLayer] = useState(null);
+  const logsBoxRef = useRef(null);
+
+  function handleCopyText(key, text) {
+    if (!text || text === '—') return;
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? '' : prev));
+      }, 1500);
+    });
+  }
 
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab, details?.id]);
 
-  const loadLogs = useCallback(async () => {
-    if (!hostId || !details?.id) return;
-    setLogsLoading(true);
-    setLogsError('');
-    try {
-      const res = await api.getHostContainerLogs(hostId, details.id, 150);
-      setLogs(res.data || []);
-    } catch (err) {
-      setLogsError(err.message || 'No se pudieron cargar los logs');
-    } finally {
-      setLogsLoading(false);
-    }
-  }, [hostId, details?.id]);
+  const loadLogs = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!hostId || !details?.id) return;
+      if (!silent) setLogsLoading(true);
+      setLogsError('');
+      try {
+        const res = await api.getHostContainerLogs(hostId, details.id, 200);
+        setLogs(res.data || []);
+      } catch (err) {
+        setLogsError(err.message || 'No se pudieron cargar los logs');
+      } finally {
+        if (!silent) setLogsLoading(false);
+      }
+    },
+    [hostId, details?.id]
+  );
 
   useEffect(() => {
-    if (tab === 'logs' && details?.id) {
-      loadLogs();
+    if (tab !== 'logs' || !details?.id) return;
+    loadLogs({ silent: false });
+
+    if (!liveLogs) return;
+    const timer = window.setInterval(() => {
+      loadLogs({ silent: true });
+    }, 2000);
+
+    return () => window.clearInterval(timer);
+  }, [tab, details?.id, liveLogs, loadLogs]);
+
+  useEffect(() => {
+    if (tab === 'logs' && liveLogs && logsBoxRef.current) {
+      logsBoxRef.current.scrollTop = logsBoxRef.current.scrollHeight;
     }
-  }, [tab, details?.id, loadLogs]);
+  }, [logs, tab, liveLogs]);
+
+  useEffect(() => {
+    if (tab !== 'overview' || !hostId || !details?.id || !details.state?.running) {
+      setLiveStats(null);
+      setCpuHistory([]);
+      return;
+    }
+
+    let cancelled = false;
+    async function pollStats() {
+      try {
+        const res = await api.getHostContainerStats(hostId, details.id);
+        if (cancelled || !res?.data) return;
+        setLiveStats(res.data);
+        setCpuHistory((prev) => [...prev.slice(-11), res.data.cpuPercent]);
+      } catch {
+        // Ignore transient polling errors
+      }
+    }
+
+    pollStats();
+    const timer = window.setInterval(pollStats, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [tab, hostId, details?.id, details?.state?.running]);
+
+  const loadProcesses = useCallback(async () => {
+    if (!hostId || !details?.id || !details.state?.running) {
+      setTopData({ titles: [], processes: [] });
+      return;
+    }
+    setTopLoading(true);
+    setTopError('');
+    try {
+      const res = await api.getHostContainerProcesses(hostId, details.id);
+      setTopData(res.data || { titles: [], processes: [] });
+    } catch (err) {
+      setTopError(err.message || 'No se pudieron cargar los procesos');
+    } finally {
+      setTopLoading(false);
+    }
+  }, [hostId, details?.id, details?.state?.running]);
+
+  useEffect(() => {
+    if (tab === 'processes' && details?.id) {
+      loadProcesses();
+    }
+  }, [tab, details?.id, loadProcesses]);
 
   if (loading) {
     return (
@@ -146,32 +232,173 @@ export function ContainerInspector({
             {JSON.stringify(details, null, 2)}
           </pre>
         ) : tab === 'overview' ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <StatTile label={t('inspector.fields.containerId')} value={details.shortId} />
-            <StatTile label={t('inspector.fields.image')} value={details.image} />
-            <StatTile label={t('inspector.fields.status')} value={details.state.status} />
-            <StatTile label={t('inspector.fields.pid')} value={String(details.state.pid)} />
-            <StatTile label={t('inspector.fields.stack')} value={details.stack || '—'} />
-            <StatTile
-              label={t('inspector.fields.restartPolicy')}
-              value={`${details.restartPolicy} (${details.state.restartCount})`}
-            />
-            <StatTile label={t('inspector.fields.hostname')} value={details.hostname} />
-            <StatTile label={t('inspector.fields.workingDir')} value={details.workingDir} />
-            <StatTile
-              label={t('inspector.fields.created')}
-              value={details.created ? new Date(details.created).toLocaleString() : '—'}
-            />
-            <StatTile
-              label={t('inspector.fields.startedAt')}
-              value={
-                details.state.startedAt
-                  ? new Date(details.state.startedAt).toLocaleString()
-                  : '—'
-              }
-            />
-            <StatTile label={t('inspector.fields.entrypoint')} value={details.entrypoint || '—'} />
-            <StatTile label={t('inspector.fields.cmd')} value={details.cmd || '—'} />
+          <div className="space-y-4">
+            {/* Live Monitoring Cards */}
+            {details.state?.running && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {/* CPU Card */}
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-yellow-200 dark:border-slate-800 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-yellow-400 animate-pulse" />
+                      CPU
+                    </span>
+                    <span className="font-mono font-black text-slate-900 dark:text-white">
+                      {liveStats ? `${liveStats.cpuPercent}%` : '—'}
+                    </span>
+                  </div>
+                  <svg viewBox="0 0 120 28" className="w-full h-7 overflow-visible">
+                    <polyline
+                      fill="none"
+                      stroke="#facc15"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      points={
+                        cpuHistory.length > 1
+                          ? cpuHistory
+                              .map((val, idx) => {
+                                const x = (idx / Math.max(1, cpuHistory.length - 1)) * 120;
+                                const y = 26 - Math.min(100, val) * 0.24;
+                                return `${x.toFixed(1)},${y.toFixed(1)}`;
+                              })
+                              .join(' ')
+                          : '0,26 120,26'
+                      }
+                    />
+                  </svg>
+                </div>
+
+                {/* Memory Card */}
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-yellow-200 dark:border-slate-800 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-600 dark:text-slate-300">
+                      {t('inspector.fields.memory')}
+                    </span>
+                    <span className="font-mono font-black text-slate-900 dark:text-white">
+                      {liveStats ? `${liveStats.memoryPercent}%` : '—'}
+                    </span>
+                  </div>
+                  <div className="w-full h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, liveStats?.memoryPercent || 0)}%`
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    {liveStats ? `${liveStats.memoryUsed} / ${liveStats.memoryLimit}` : '—'}
+                  </p>
+                </div>
+
+                {/* Network I/O Card */}
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-yellow-200 dark:border-slate-800 p-3.5 space-y-1.5 text-xs">
+                  <span className="font-bold text-slate-600 dark:text-slate-300 block">
+                    Network I/O
+                  </span>
+                  <div className="flex items-center justify-between font-mono">
+                    <span className="text-slate-400">RX:</span>
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {liveStats ? liveStats.networkRx : '—'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between font-mono">
+                    <span className="text-slate-400">TX:</span>
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {liveStats ? liveStats.networkTx : '—'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Disk I/O Card */}
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-yellow-200 dark:border-slate-800 p-3.5 space-y-1.5 text-xs">
+                  <span className="font-bold text-slate-600 dark:text-slate-300 block">
+                    Disk I/O
+                  </span>
+                  <div className="flex items-center justify-between font-mono">
+                    <span className="text-slate-400">Read:</span>
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {liveStats ? liveStats.diskRead : '—'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between font-mono">
+                    <span className="text-slate-400">Write:</span>
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {liveStats ? liveStats.diskWrite : '—'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <StatTile label={t('inspector.fields.containerId')} value={details.shortId} />
+              <StatTile label={t('inspector.fields.image')} value={details.image} />
+              <StatTile label={t('inspector.fields.status')} value={details.state.status} />
+              <StatTile label={t('inspector.fields.pid')} value={String(details.state.pid)} />
+              <StatTile label={t('inspector.fields.stack')} value={details.stack || '—'} />
+              <StatTile
+                label={t('inspector.fields.restartPolicy')}
+                value={`${details.restartPolicy} (${details.state.restartCount})`}
+              />
+              <StatTile label={t('inspector.fields.hostname')} value={details.hostname} />
+              <StatTile label={t('inspector.fields.workingDir')} value={details.workingDir} />
+              <StatTile
+                label={t('inspector.fields.created')}
+                value={details.created ? new Date(details.created).toLocaleString() : '—'}
+              />
+              <StatTile
+                label={t('inspector.fields.startedAt')}
+                value={
+                  details.state.startedAt
+                    ? new Date(details.state.startedAt).toLocaleString()
+                    : '—'
+                }
+              />
+              <StatTile label={t('inspector.fields.entrypoint')} value={details.entrypoint || '—'} />
+              <StatTile label={t('inspector.fields.cmd')} value={details.cmd || '—'} />
+              <div className="sm:col-span-2 rounded-xl bg-white dark:bg-slate-900 border border-yellow-100 dark:border-slate-800 px-3.5 py-3">
+                <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                  {t('inspector.fields.ports')}
+                </p>
+                {Array.isArray(details.ports) && details.ports.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {details.ports.map((p, idx) => (
+                      <span
+                        key={`${p}-${idx}`}
+                        className="px-2.5 py-1 rounded-lg bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300 font-mono text-xs font-bold"
+                      >
+                        {p}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm font-mono font-bold text-slate-400">—</p>
+                )}
+              </div>
+
+              <div className="sm:col-span-2 rounded-xl bg-white dark:bg-slate-900 border border-yellow-100 dark:border-slate-800 px-3.5 py-3">
+                <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                  {t('inspector.tabs.network')} / IP
+                </p>
+                {Array.isArray(details.networks) && details.networks.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {details.networks.map((n) => (
+                      <span
+                        key={n.name}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-mono text-xs font-bold"
+                      >
+                        <span className="text-yellow-600 dark:text-yellow-400">{n.name}:</span>{' '}
+                        {n.ip}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm font-mono font-bold text-slate-400">—</p>
+                )}
+              </div>
+            </div>
           </div>
         ) : tab === 'logs' ? (
           <div className="space-y-2.5">
@@ -179,20 +406,41 @@ export function ContainerInspector({
               <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
                 {t('inspector.logsHeader')}
               </span>
-              <button
-                type="button"
-                onClick={loadLogs}
-                disabled={logsLoading}
-                className="px-2.5 py-1 rounded-lg bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-              >
-                <RefreshIcon className={`w-3.5 h-3.5 ${logsLoading ? 'animate-spin' : ''}`} />
-                {t('inspector.refresh')}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLiveLogs((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                    liveLogs
+                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                      : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      liveLogs ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                    }`}
+                  />
+                  {liveLogs ? 'LIVE' : 'PAUSED'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => loadLogs({ silent: false })}
+                  disabled={logsLoading}
+                  className="px-2.5 py-1 rounded-lg bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshIcon className={`w-3.5 h-3.5 ${logsLoading ? 'animate-spin' : ''}`} />
+                  {t('inspector.refresh')}
+                </button>
+              </div>
             </div>
             {logsError && (
               <p className="text-xs text-red-500">{logsError}</p>
             )}
-            <div className="rounded-xl bg-slate-950 text-slate-100 border border-slate-800 p-3.5 max-h-80 overflow-y-auto font-mono text-xs space-y-1">
+            <div
+              ref={logsBoxRef}
+              className="rounded-xl bg-slate-950 text-slate-100 border border-slate-800 p-3.5 max-h-80 overflow-y-auto font-mono text-xs space-y-1"
+            >
               {logsLoading ? (
                 <p className="text-slate-400 text-center py-4">{t('inspector.loadingLogs')}</p>
               ) : logs.length === 0 ? (
@@ -205,6 +453,287 @@ export function ContainerInspector({
                 ))
               )}
             </div>
+          </div>
+        ) : tab === 'image' ? (
+          details.imageDetails ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <StatTile label={t('inspector.fields.image')} value={details.image} />
+                <StatTile label="Image ID" value={details.imageDetails.shortId} />
+                <StatTile
+                  label="OS / Arch"
+                  value={`${details.imageDetails.os} / ${details.imageDetails.architecture}`}
+                />
+                <StatTile label="Size" value={details.imageDetails.size} />
+                <StatTile
+                  label={t('inspector.fields.created')}
+                  value={
+                    details.imageDetails.created
+                      ? new Date(details.imageDetails.created).toLocaleString()
+                      : '—'
+                  }
+                />
+                <StatTile label="Docker Version" value={details.imageDetails.dockerVersion} />
+                <StatTile label="Author" value={details.imageDetails.author} />
+                <StatTile
+                  label="Layers"
+                  value={String(details.imageDetails.layers.length)}
+                />
+              </div>
+
+              {details.imageDetails.repoTags.length > 0 && (
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-yellow-100 dark:border-slate-800 px-3.5 py-3">
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                    Tags
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {details.imageDetails.repoTags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="px-2.5 py-1 rounded-lg bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300 font-mono text-xs font-bold"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Layer Legend */}
+              <div className="rounded-xl bg-yellow-50/70 dark:bg-slate-900 border border-yellow-200 dark:border-slate-800 p-3.5 space-y-2 text-xs">
+                <p className="font-bold text-slate-800 dark:text-yellow-300">
+                  {t('inspector.layerLegendTitle')}
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                  <div>
+                    <span className="inline-block px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-700 dark:text-sky-300 font-mono font-bold mr-1.5">
+                      RUN
+                    </span>
+                    {t('inspector.legendRun')}
+                  </div>
+                  <div>
+                    <span className="inline-block px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-700 dark:text-violet-300 font-mono font-bold mr-1.5">
+                      COPY / ADD
+                    </span>
+                    {t('inspector.legendCopy')}
+                  </div>
+                  <div>
+                    <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono font-bold mr-1.5">
+                      ENV / WORKDIR
+                    </span>
+                    {t('inspector.legendEnv')}
+                  </div>
+                  <div>
+                    <span className="inline-block px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-mono font-bold mr-1.5">
+                      CMD / ENTRYPOINT
+                    </span>
+                    {t('inspector.legendCmd')}
+                  </div>
+                  <div className="md:col-span-2">
+                    <span className="inline-block px-1.5 py-0.5 rounded bg-red-500/20 text-red-600 dark:text-red-300 font-bold mr-1.5">
+                      Large
+                    </span>
+                    {t('inspector.legendLarge')}
+                  </div>
+                </div>
+              </div>
+
+              {/* Layer Stack History */}
+              {Array.isArray(details.imageDetails.history) &&
+                details.imageDetails.history.length > 0 && (
+                  <div className="rounded-xl bg-white dark:bg-slate-900 border border-yellow-100 dark:border-slate-800 p-3.5 space-y-2">
+                    <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                      {t('inspector.layerStackTitle')}
+                    </p>
+                    <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+                      {(() => {
+                        const maxBytes = Math.max(
+                          1,
+                          ...details.imageDetails.history.map((h) => h.sizeBytes || 0)
+                        );
+                        return details.imageDetails.history.map((layer) => {
+                          const isOpen = expandedLayer === layer.index;
+                          const pct =
+                            layer.sizeBytes > 0
+                              ? Math.max(8, Math.round((layer.sizeBytes / maxBytes) * 100))
+                              : 12;
+                          const barColor =
+                            layer.instruction === 'RUN'
+                              ? 'bg-sky-500'
+                              : layer.instruction === 'COPY' || layer.instruction === 'ADD'
+                                ? 'bg-violet-500'
+                                : layer.instruction === 'CMD' || layer.instruction === 'ENTRYPOINT'
+                                  ? 'bg-amber-500'
+                                  : 'bg-emerald-500';
+
+                          return (
+                            <div
+                              key={layer.index}
+                              className="rounded-xl border border-slate-100 dark:border-slate-800 overflow-hidden"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedLayer(isOpen ? null : layer.index)
+                                }
+                                className="w-full px-3 py-2 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-yellow-50/60 dark:hover:bg-slate-800 flex items-center gap-3 text-xs cursor-pointer transition"
+                              >
+                                <span className="text-slate-400 font-mono w-7 text-left shrink-0">
+                                  #{layer.index}
+                                </span>
+                                <div className="flex-1 h-6 rounded-md bg-slate-200/70 dark:bg-slate-900 overflow-hidden relative">
+                                  <div
+                                    className={`h-full ${barColor} rounded-md flex items-center px-2 text-[11px] font-mono font-bold text-white whitespace-nowrap`}
+                                    style={{ width: `${pct}%` }}
+                                  >
+                                    {layer.size} · {layer.instruction}
+                                  </div>
+                                </div>
+                                <span className="font-mono text-slate-600 dark:text-slate-300 w-20 text-right shrink-0">
+                                  {layer.size}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold w-14 text-center shrink-0 ${
+                                    layer.isLarge
+                                      ? 'bg-red-500/20 text-red-600 dark:text-red-300'
+                                      : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {layer.isLarge ? 'Large' : 'Normal'}
+                                </span>
+                              </button>
+                              {isOpen && (
+                                <div className="px-3.5 py-2.5 bg-slate-950 text-slate-200 font-mono text-[11px] flex items-start justify-between gap-2">
+                                  <span className="break-all leading-relaxed">
+                                    {layer.command}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleCopyText(`hist-${layer.index}`, layer.command)
+                                    }
+                                    title="Copiar comando"
+                                    className={`p-1 shrink-0 cursor-pointer ${
+                                      copiedKey === `hist-${layer.index}`
+                                        ? 'text-emerald-400'
+                                        : 'text-slate-400 hover:text-yellow-400'
+                                    }`}
+                                  >
+                                    {copiedKey === `hist-${layer.index}` ? (
+                                      <CheckIcon className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <CopyIcon className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+                )}
+
+              {details.imageDetails.layers.length > 0 && (
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-yellow-100 dark:border-slate-800 p-3.5 space-y-1.5">
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    RootFS Layers ({details.imageDetails.layers.length})
+                  </p>
+                  <div className="max-h-48 overflow-y-auto font-mono text-[11px] space-y-1 text-slate-600 dark:text-slate-300">
+                    {details.imageDetails.layers.map((layer, idx) => (
+                      <div
+                        key={`${layer}-${idx}`}
+                        className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-1 last:border-b-0"
+                      >
+                        <span className="truncate" title={layer}>
+                          <span className="text-slate-400 mr-2">#{idx + 1}</span>
+                          {layer}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(`layer-${idx}`, layer)}
+                          title="Copiar SHA"
+                          className={`p-1 shrink-0 cursor-pointer ${
+                            copiedKey === `layer-${idx}`
+                              ? 'text-emerald-500'
+                              : 'text-slate-400 hover:text-yellow-500'
+                          }`}
+                        >
+                          {copiedKey === `layer-${idx}` ? (
+                            <CheckIcon className="w-3 h-3" />
+                          ) : (
+                            <CopyIcon className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400 text-center py-6">—</p>
+          )
+        ) : tab === 'processes' ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                {topData.processes.length} {t('inspector.processesCount')}
+              </span>
+              <button
+                type="button"
+                onClick={loadProcesses}
+                disabled={topLoading}
+                className="px-2.5 py-1 rounded-lg bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshIcon className={`w-3.5 h-3.5 ${topLoading ? 'animate-spin' : ''}`} />
+                {t('inspector.refresh')}
+              </button>
+            </div>
+            {topError && <p className="text-xs text-red-500">{topError}</p>}
+            {topLoading ? (
+              <p className="text-xs text-slate-400 text-center py-6">Cargando procesos...</p>
+            ) : topData.processes.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6">
+                {t('inspector.noProcesses')}
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-yellow-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+                <table className="w-full text-left border-collapse font-mono text-xs">
+                  <thead>
+                    <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-100 dark:border-slate-800 text-slate-600 dark:text-slate-300 uppercase">
+                      <th className="px-3 py-2.5">#</th>
+                      {topData.titles.map((title) => (
+                        <th key={title} className="px-3 py-2.5 whitespace-nowrap">
+                          {title}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
+                    {topData.processes.map((row, idx) => (
+                      <tr
+                        key={idx}
+                        className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/40 transition"
+                      >
+                        <td className="px-3 py-2 text-slate-400">{idx + 1}</td>
+                        {row.map((cell, cIdx) => (
+                          <td
+                            key={cIdx}
+                            className={`px-3 py-2 ${
+                              cIdx === row.length - 1 ? 'break-all' : 'whitespace-nowrap'
+                            }`}
+                          >
+                            {cell}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         ) : tab === 'network' ? (
           <div className="space-y-3">
@@ -231,29 +760,101 @@ export function ContainerInspector({
           details.mounts.length === 0 ? (
             <p className="text-xs text-slate-400 py-4 text-center">{t('inspector.noMounts')}</p>
           ) : (
-            <div className="space-y-2">
-              {details.mounts.map((m, idx) => (
-                <div
-                  key={`${m.destination}-${idx}`}
-                  className="rounded-xl bg-white dark:bg-slate-900 border border-yellow-100 dark:border-slate-800 px-3.5 py-2.5 text-xs font-mono flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div className="break-all text-slate-700 dark:text-slate-200">
-                    <span className="text-yellow-600 dark:text-yellow-400 font-bold uppercase mr-2">
-                      [{m.type}]
-                    </span>
-                    {m.source} → {m.destination}
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${
-                      m.rw
-                        ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
-                        : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                    }`}
+            <div className="space-y-2.5">
+              {details.mounts.map((m, idx) => {
+                const srcKey = `src-${idx}`;
+                const dstKey = `dst-${idx}`;
+                return (
+                  <div
+                    key={`${m.destination}-${idx}`}
+                    className="rounded-xl bg-white dark:bg-slate-900 border border-yellow-100 dark:border-slate-800 p-3.5 text-xs space-y-2.5"
                   >
-                    {m.rw ? 'RW' : 'RO'}
-                  </span>
-                </div>
-              ))}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300 font-bold uppercase text-[10px]">
+                          {m.type}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${
+                            m.rw
+                              ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
+                              : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          {m.rw ? 'RW' : 'RO'}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                        Propagation:{' '}
+                        <strong className="text-slate-800 dark:text-slate-200">
+                          {m.propagation || 'rprivate'}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 font-mono">
+                      <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 px-3 py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="block text-[10px] font-sans font-bold uppercase text-slate-400">
+                            Source
+                          </span>
+                          <span className="block truncate text-slate-700 dark:text-slate-200" title={m.source}>
+                            {m.source}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(srcKey, m.source)}
+                          title="Copiar origen"
+                          aria-label="Copiar origen"
+                          className={`p-1 shrink-0 transition cursor-pointer ${
+                            copiedKey === srcKey
+                              ? 'text-emerald-500'
+                              : 'text-slate-400 hover:text-yellow-500'
+                          }`}
+                        >
+                          {copiedKey === srcKey ? (
+                            <CheckIcon className="w-3.5 h-3.5" />
+                          ) : (
+                            <CopyIcon className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 px-3 py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="block text-[10px] font-sans font-bold uppercase text-slate-400">
+                            Destination
+                          </span>
+                          <span
+                            className="block truncate text-slate-700 dark:text-slate-200"
+                            title={m.destination}
+                          >
+                            {m.destination}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(dstKey, m.destination)}
+                          title="Copiar destino"
+                          aria-label="Copiar destino"
+                          className={`p-1 shrink-0 transition cursor-pointer ${
+                            copiedKey === dstKey
+                              ? 'text-emerald-500'
+                              : 'text-slate-400 hover:text-yellow-500'
+                          }`}
+                        >
+                          {copiedKey === dstKey ? (
+                            <CheckIcon className="w-3.5 h-3.5" />
+                          ) : (
+                            <CopyIcon className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )
         ) : tab === 'env' ? (

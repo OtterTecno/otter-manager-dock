@@ -21,7 +21,8 @@ import {
   SettingsIcon,
   RefreshIcon,
   FileTextIcon,
-  EyeIcon
+  EyeIcon,
+  WrenchIcon
 } from './Icons.jsx';
 
 function FieldLabel({ label, required = false, help }) {
@@ -559,6 +560,26 @@ export function AdminDashboard({ user }) {
           <button
             type="button"
             onClick={() => {
+              setActiveTab('tools');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'tools'
+              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+              }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <WrenchIcon className="w-4 h-4" />
+              {t('nav.tools')}
+            </span>
+            <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
+              {logFiles.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setActiveTab('settings');
               setMobileMenuOpen(false);
             }}
@@ -613,7 +634,9 @@ export function AdminDashboard({ user }) {
         ? t('containers.title')
         : activeTab === 'users'
           ? t('users.title')
-          : t('settings.title');
+          : activeTab === 'tools'
+            ? t('tools.title')
+            : t('settings.title');
 
   const headerSubtitle =
     activeTab === 'hosts'
@@ -622,7 +645,9 @@ export function AdminDashboard({ user }) {
         ? t('containers.subtitle')
         : activeTab === 'users'
           ? t('users.subtitle')
-          : t('settings.subtitle');
+          : activeTab === 'tools'
+            ? t('tools.subtitle')
+            : t('settings.subtitle');
 
   return (
     <div className="min-h-screen flex bg-yellow-50/40 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
@@ -1507,7 +1532,7 @@ export function AdminDashboard({ user }) {
                 </div>
               </section>
             </>
-          ) : (
+          ) : activeTab === 'settings' ? (
             <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {jobs.map((job) => (
                 <div
@@ -1607,9 +1632,11 @@ export function AdminDashboard({ user }) {
                   </div>
                 </div>
               ))}
-
-              {/* Health Logs Rotation & Viewer Card */}
-              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-4 lg:col-span-2">
+            </section>
+          ) : (
+            <section className="space-y-4">
+              {/* Logs Rotation & Viewer Card */}
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-start gap-3">
                     <div className="w-10 h-10 shrink-0 rounded-xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center">

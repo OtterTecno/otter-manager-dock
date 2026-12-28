@@ -116,6 +116,14 @@ export const api = {
     request(
       `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/logs?tail=${tail}`
     ),
+  getHostContainerStats: (hostId, containerId) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/stats`
+    ),
+  getHostContainerProcesses: (hostId, containerId) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/top`
+    ),
   getJobs: () => request('/api/jobs'),
   updateJob: (id, payload) =>
     request(`/api/jobs/${encodeURIComponent(id)}`, {

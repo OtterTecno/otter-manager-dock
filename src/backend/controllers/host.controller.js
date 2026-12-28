@@ -90,6 +90,16 @@ export function createHostController(hostService) {
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
         }
+        const endpoint = `${result.host.protocol}://${result.host.host}${result.host.port ? `:${result.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: action === 'stop' ? 'warn' : 'info',
+          action: `CONTAINER_${action.toUpperCase()}`,
+          user: request.user?.email,
+          hostName: result.host.name,
+          endpoint,
+          containerId,
+          message: `Acción ${action} en contenedor ${containerId.slice(0, 12)} (${endpoint})`
+        });
         request.server.auditLogService?.writeAudit({
           level: action === 'stop' ? 'warn' : 'info',
           action: `CONTAINER_${action.toUpperCase()}`,
@@ -100,6 +110,13 @@ export function createHostController(hostService) {
         request.server.wsHub?.broadcastHostsState();
         return reply.code(200).send({ ok: true });
       } catch (err) {
+        request.server.dockerLogService?.writeAction({
+          level: 'error',
+          action: 'CONTAINER_ACTION_ERROR',
+          user: request.user?.email,
+          containerId,
+          message: `Error en acción ${action} de contenedor ${containerId.slice(0, 12)}: ${err.message}`
+        });
         request.server.auditLogService?.writeAudit({
           level: 'error',
           action: 'CONTAINER_ACTION_ERROR',
@@ -118,6 +135,16 @@ export function createHostController(hostService) {
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
         }
+        const endpoint = `${result.host.protocol}://${result.host.host}${result.host.port ? `:${result.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'warn',
+          action: 'CONTAINER_DELETE',
+          user: request.user?.email,
+          hostName: result.host.name,
+          endpoint,
+          containerId,
+          message: `Contenedor eliminado ${containerId.slice(0, 12)} (${endpoint})`
+        });
         request.server.auditLogService?.writeAudit({
           level: 'warn',
           action: 'CONTAINER_DELETE',
@@ -128,6 +155,13 @@ export function createHostController(hostService) {
         request.server.wsHub?.broadcastHostsState();
         return reply.code(200).send({ ok: true });
       } catch (err) {
+        request.server.dockerLogService?.writeAction({
+          level: 'error',
+          action: 'CONTAINER_DELETE_ERROR',
+          user: request.user?.email,
+          containerId,
+          message: `Error eliminando contenedor ${containerId.slice(0, 12)}: ${err.message}`
+        });
         return reply.code(502).send({ error: err.message });
       }
     },
@@ -139,8 +173,25 @@ export function createHostController(hostService) {
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
         }
+        const endpoint = `${result.host.protocol}://${result.host.host}${result.host.port ? `:${result.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'info',
+          action: 'CONTAINER_INSPECT',
+          user: request.user?.email,
+          hostName: result.host.name,
+          endpoint,
+          containerId,
+          message: `Inspección de contenedor ${result.details.name} (${endpoint})`
+        });
         return reply.code(200).send({ data: result.details });
       } catch (err) {
+        request.server.dockerLogService?.writeAction({
+          level: 'error',
+          action: 'CONTAINER_INSPECT_ERROR',
+          user: request.user?.email,
+          containerId,
+          message: `Error inspeccionando contenedor ${containerId.slice(0, 12)}: ${err.message}`
+        });
         return reply.code(502).send({ error: err.message });
       }
     },
@@ -153,7 +204,43 @@ export function createHostController(hostService) {
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
         }
+        const endpoint = `${result.host.protocol}://${result.host.host}${result.host.port ? `:${result.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'info',
+          action: 'CONTAINER_LOGS',
+          user: request.user?.email,
+          hostName: result.host.name,
+          endpoint,
+          containerId,
+          message: `Consulta de logs del contenedor ${containerId.slice(0, 12)} (${endpoint})`
+        });
         return reply.code(200).send({ data: result.lines });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async containerStats(request, reply) {
+      const { id, containerId } = request.params;
+      try {
+        const result = await hostService.getHostContainerStats(id, containerId);
+        if (!result) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        return reply.code(200).send({ data: result.stats });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async containerProcesses(request, reply) {
+      const { id, containerId } = request.params;
+      try {
+        const result = await hostService.getHostContainerProcesses(id, containerId);
+        if (!result) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        return reply.code(200).send({ data: result.top });
       } catch (err) {
         return reply.code(502).send({ error: err.message });
       }

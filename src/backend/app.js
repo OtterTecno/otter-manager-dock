@@ -22,6 +22,7 @@ import { SchedulerService } from './services/scheduler.service.js';
 import { HealthLogService } from './services/health-log.service.js';
 import { CronLogService } from './services/cron-log.service.js';
 import { AuditLogService } from './services/audit-log.service.js';
+import { DockerLogService } from './services/docker-log.service.js';
 import { securityPlugin } from './plugins/security.plugin.js';
 import { websocketPlugin } from './plugins/websocket.plugin.js';
 import { authRoutes } from './routes/auth.routes.js';
@@ -76,6 +77,10 @@ export async function buildApp() {
     logDir: config.logDir,
     settingsRepository
   });
+  const dockerLogService = new DockerLogService({
+    logDir: config.logDir,
+    settingsRepository
+  });
   const userRepository = new UserRepository({
     db,
     adminEmail: config.adminEmail,
@@ -100,7 +105,8 @@ export async function buildApp() {
   fastify.decorate('healthLogService', healthLogService);
   fastify.decorate('cronLogService', cronLogService);
   fastify.decorate('auditLogService', auditLogService);
-  fastify.decorate('loggers', [healthLogService, cronLogService, auditLogService]);
+  fastify.decorate('dockerLogService', dockerLogService);
+  fastify.decorate('loggers', [healthLogService, cronLogService, auditLogService, dockerLogService]);
 
   await fastify.register(securityPlugin);
   await fastify.register(websocketPlugin);

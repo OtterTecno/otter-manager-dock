@@ -20,7 +20,7 @@ function formatPorts(ports = []) {
   return Array.from(unique).join(', ') || '—';
 }
 
-function dockerRequest(hostRecord, { method = 'GET', path, timeoutMs = 4000 }) {
+function dockerRequest(hostRecord, { method = 'GET', path, body = null, timeoutMs = 4000 }) {
   return new Promise((resolve, reject) => {
     const protocol = hostRecord.protocol;
     if (protocol !== 'unix' && protocol !== 'tcp') {
@@ -31,29 +31,34 @@ function dockerRequest(hostRecord, { method = 'GET', path, timeoutMs = 4000 }) {
       );
     }
 
+    const payload = body !== null ? JSON.stringify(body) : null;
+    const headers = payload
+      ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+      : {};
+
     const requestOptions =
       protocol === 'unix'
-        ? { socketPath: hostRecord.host, path, method }
-        : { hostname: hostRecord.host, port: hostRecord.port || 2375, path, method };
+        ? { socketPath: hostRecord.host, path, method, headers }
+        : { hostname: hostRecord.host, port: hostRecord.port || 2375, path, method, headers };
 
     const req = http.request(requestOptions, (res) => {
-      let body = '';
+      let resBody = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
-        body += chunk;
+        resBody += chunk;
       });
       res.on('end', () => {
         if (res.statusCode < 200 || res.statusCode >= 300) {
           let detail = `Docker Engine respondió con estado ${res.statusCode}`;
           try {
-            const parsed = JSON.parse(body);
+            const parsed = JSON.parse(resBody);
             if (parsed?.message) detail = parsed.message;
           } catch {
             // Keep default detail
           }
           return reject(new Error(detail));
         }
-        resolve({ statusCode: res.statusCode, body });
+        resolve({ statusCode: res.statusCode, body: resBody });
       });
     });
 
@@ -65,6 +70,9 @@ function dockerRequest(hostRecord, { method = 'GET', path, timeoutMs = 4000 }) {
       reject(new Error(`No se pudo conectar al host Docker: ${err.message}`));
     });
 
+    if (payload) {
+      req.write(payload);
+    }
     req.end();
   });
 }
@@ -173,8 +181,21 @@ export async function inspectDockerContainer(hostRecord, containerId, timeoutMs 
     type: m.Type || 'bind',
     source: m.Source || m.Name || '—',
     destination: m.Destination || '—',
-    rw: Boolean(m.RW)
+    rw: Boolean(m.RW),
+    propagation: m.Propagation || 'rprivate'
   }));
+
+  const ports = [];
+  for (const [containerPort, bindings] of Object.entries(data.NetworkSettings?.Ports || {})) {
+    if (Array.isArray(bindings) && bindings.length > 0) {
+      for (const b of bindings) {
+        const hostIp = b.HostIp || '0.0.0.0';
+        ports.push(`${hostIp}:${b.HostPort} → ${containerPort}`);
+      }
+    } else {
+      ports.push(containerPort);
+    }
+  }
 
   const hostConfig = data.HostConfig || {};
   const healthConfig = data.Config?.Healthcheck || null;
@@ -187,11 +208,95 @@ export async function inspectDockerContainer(hostRecord, containerId, timeoutMs 
     return `${Math.round(bytes / 1024 ** 2)} MB`;
   };
 
+function parseDockerInstruction(createdBy = '') {
+  const cleaned = String(createdBy || '')
+    .replace(/^\/bin\/sh -c #\(nop\)\s*/i, '')
+    .replace(/^\/bin\/sh -c\s*/i, 'RUN ')
+    .trim();
+
+  const match = /^(ADD|COPY|RUN|ENV|WORKDIR|CMD|ENTRYPOINT|EXPOSE|USER|LABEL|ARG|VOLUME|HEALTHCHECK|STOPSIGNAL)\b/i.exec(
+    cleaned
+  );
+  return {
+    instruction: match ? match[1].toUpperCase() : 'LAYER',
+    command: cleaned || '—'
+  };
+}
+
+  let imageDetails = null;
+  if (data.Image) {
+    try {
+      const [imgRes, histRes] = await Promise.all([
+        dockerRequest(hostRecord, {
+          method: 'GET',
+          path: `/images/${encodeURIComponent(data.Image)}/json`,
+          timeoutMs: 3000
+        }),
+        dockerRequest(hostRecord, {
+          method: 'GET',
+          path: `/images/${encodeURIComponent(data.Image)}/history`,
+          timeoutMs: 3000
+        }).catch(() => ({ body: '[]' }))
+      ]);
+
+      const img = JSON.parse(imgRes.body);
+      const rawHistory = JSON.parse(histRes.body || '[]');
+      const history = Array.isArray(rawHistory)
+        ? rawHistory.map((item, idx) => {
+            const { instruction, command } = parseDockerInstruction(item.CreatedBy);
+            const sizeBytes = Number(item.Size || 0);
+            return {
+              index: rawHistory.length - idx,
+              instruction,
+              command,
+              sizeBytes,
+              size: formatBytesHuman(sizeBytes),
+              isLarge: sizeBytes >= 50 * 1024 * 1024,
+              created: item.Created ? new Date(item.Created * 1000).toISOString() : ''
+            };
+          })
+        : [];
+
+      imageDetails = {
+        id: String(img.Id || data.Image),
+        shortId: String(img.Id || data.Image).replace(/^sha256:/, '').slice(0, 12),
+        repoTags: Array.isArray(img.RepoTags) ? img.RepoTags : [],
+        repoDigests: Array.isArray(img.RepoDigests) ? img.RepoDigests : [],
+        os: img.Os || 'linux',
+        architecture: img.Architecture || 'amd64',
+        size: formatBytesHuman(Number(img.Size || 0)),
+        sizeBytes: Number(img.Size || 0),
+        created: img.Created || '',
+        dockerVersion: img.DockerVersion || '—',
+        author: img.Author || '—',
+        layers: Array.isArray(img.RootFS?.Layers) ? img.RootFS.Layers : [],
+        history
+      };
+    } catch {
+      imageDetails = {
+        id: String(data.Image),
+        shortId: String(data.Image).replace(/^sha256:/, '').slice(0, 12),
+        repoTags: [data.Config?.Image || 'unknown'],
+        repoDigests: [],
+        os: 'linux',
+        architecture: '—',
+        size: '—',
+        sizeBytes: 0,
+        created: '',
+        dockerVersion: '—',
+        author: '—',
+        layers: [],
+        history: []
+      };
+    }
+  }
+
   return {
     id: data.Id,
     shortId: String(data.Id || '').slice(0, 12),
     name: String(data.Name || '').replace(/^\//, ''),
     image: data.Config?.Image || 'unknown',
+    imageDetails,
     created: data.Created || '',
     hostname: data.Config?.Hostname || '—',
     workingDir: data.Config?.WorkingDir || '/',
@@ -212,6 +317,7 @@ export async function inspectDockerContainer(hostRecord, containerId, timeoutMs 
       ? data.Config.Entrypoint.join(' ')
       : String(data.Config?.Entrypoint || ''),
     networkMode: hostConfig.NetworkMode || 'default',
+    ports,
     networks,
     mounts,
     env: maskedEnv,
@@ -341,4 +447,137 @@ export function fetchDockerContainerLogs(hostRecord, containerId, tail = 150, ti
 
     req.end();
   });
+}
+
+function formatBytesHuman(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(2)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${Math.round(bytes)} B`;
+}
+
+export async function fetchDockerContainerStats(hostRecord, containerId, timeoutMs = 6000) {
+  const safeId = encodeURIComponent(containerId);
+  const { body } = await dockerRequest(hostRecord, {
+    method: 'GET',
+    path: `/containers/${safeId}/stats?stream=false`,
+    timeoutMs
+  });
+
+  const stats = JSON.parse(body);
+
+  // CPU %
+  const cpuDelta =
+    (stats.cpu_stats?.cpu_usage?.total_usage || 0) -
+    (stats.precpu_stats?.cpu_usage?.total_usage || 0);
+  const systemDelta =
+    (stats.cpu_stats?.system_cpu_usage || 0) -
+    (stats.precpu_stats?.system_cpu_usage || 0);
+  const onlineCpus =
+    stats.cpu_stats?.online_cpus ||
+    stats.cpu_stats?.cpu_usage?.percpu_usage?.length ||
+    1;
+  const cpuPercent =
+    systemDelta > 0 && cpuDelta > 0 ? Number(((cpuDelta / systemDelta) * onlineCpus * 100).toFixed(1)) : 0;
+
+  // Memory
+  const memUsage =
+    (stats.memory_stats?.usage || 0) - (stats.memory_stats?.stats?.cache || 0);
+  const memLimit = stats.memory_stats?.limit || 0;
+  const memPercent = memLimit > 0 ? Number(((memUsage / memLimit) * 100).toFixed(1)) : 0;
+
+  // Network I/O
+  let rxBytes = 0;
+  let txBytes = 0;
+  for (const net of Object.values(stats.networks || {})) {
+    rxBytes += Number(net?.rx_bytes || 0);
+    txBytes += Number(net?.tx_bytes || 0);
+  }
+
+  // Disk I/O
+  let readBytes = 0;
+  let writeBytes = 0;
+  for (const entry of stats.blkio_stats?.io_service_bytes_recursive || []) {
+    const op = String(entry?.op || '').toLowerCase();
+    if (op === 'read') readBytes += Number(entry?.value || 0);
+    if (op === 'write') writeBytes += Number(entry?.value || 0);
+  }
+
+  return {
+    cpuPercent,
+    memoryPercent: memPercent,
+    memoryUsed: formatBytesHuman(Math.max(0, memUsage)),
+    memoryLimit: formatBytesHuman(memLimit),
+    networkRx: formatBytesHuman(rxBytes),
+    networkTx: formatBytesHuman(txBytes),
+    diskRead: formatBytesHuman(readBytes),
+    diskWrite: formatBytesHuman(writeBytes)
+  };
+}
+
+export async function fetchDockerContainerProcesses(hostRecord, containerId, timeoutMs = 5000) {
+  const safeId = encodeURIComponent(containerId);
+  const { body } = await dockerRequest(hostRecord, {
+    method: 'GET',
+    path: `/containers/${safeId}/top`,
+    timeoutMs
+  });
+
+  const data = JSON.parse(body);
+  return {
+    titles: Array.isArray(data.Titles) ? data.Titles : [],
+    processes: Array.isArray(data.Processes) ? data.Processes : []
+  };
+}
+
+export async function execDockerContainerCommand(
+  hostRecord,
+  containerId,
+  { command, shell = 'sh' }
+) {
+  const safeId = encodeURIComponent(containerId);
+  const safeShell = shell === 'bash' ? '/bin/bash' : '/bin/sh';
+
+  const createRes = await dockerRequest(hostRecord, {
+    method: 'POST',
+    path: `/containers/${safeId}/exec`,
+    body: {
+      AttachStdout: true,
+      AttachStderr: true,
+      Tty: true,
+      Cmd: [safeShell, '-c', command]
+    },
+    timeoutMs: 5000
+  });
+
+  const { Id: execId } = JSON.parse(createRes.body);
+  if (!execId) {
+    throw new Error('No se pudo crear la sesión exec en Docker');
+  }
+
+  const startRes = await dockerRequest(hostRecord, {
+    method: 'POST',
+    path: `/exec/${encodeURIComponent(execId)}/start`,
+    body: { Detach: false, Tty: true },
+    timeoutMs: 15000
+  });
+
+  let exitCode = 0;
+  try {
+    const inspectRes = await dockerRequest(hostRecord, {
+      method: 'GET',
+      path: `/exec/${encodeURIComponent(execId)}/json`,
+      timeoutMs: 3000
+    });
+    const inspectData = JSON.parse(inspectRes.body);
+    exitCode = Number(inspectData.ExitCode ?? 0);
+  } catch {
+    // Ignore inspect error
+  }
+
+  return {
+    output: startRes.body || '',
+    exitCode
+  };
 }

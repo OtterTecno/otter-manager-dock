@@ -175,4 +175,38 @@ export async function hostRoutes(fastify) {
     },
     controller.containerLogs
   );
+
+  fastify.get(
+    '/:id/containers/:containerId/stats',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'containerId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            containerId: { type: 'string', minLength: 3, maxLength: 128, pattern: '^[a-zA-Z0-9._-]+$' }
+          }
+        }
+      }
+    },
+    controller.containerStats
+  );
+
+  fastify.get(
+    '/:id/containers/:containerId/top',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'containerId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            containerId: { type: 'string', minLength: 3, maxLength: 128, pattern: '^[a-zA-Z0-9._-]+$' }
+          }
+        }
+      }
+    },
+    controller.containerProcesses
+  );
 }
