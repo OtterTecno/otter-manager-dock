@@ -34,7 +34,7 @@ export const translations = {
     nav: {
       hosts: 'Hosts Docker',
       containers: 'Contenedores',
-      users: 'Usuarios (SQLite)',
+      users: 'Usuarios',
       tools: 'Archivos Log Docker',
       settings: 'Configuración',
       openMenu: 'Abrir menú',
@@ -87,6 +87,13 @@ export const translations = {
       helpEnv:
         'Clasificación de la máquina (Local, Staging o Producción) para organizar tus servidores.',
       saveHost: 'Guardar Host',
+      standaloneNotice:
+        'Modo Standalone: este panel administra únicamente el motor Docker de esta máquina local mediante socket Unix.',
+      testBtn: 'Probar conexión',
+      testingBtn: 'Probando...',
+      testSuccess: 'Conexión exitosa con Docker Engine',
+      testError: 'No se pudo conectar con Docker Engine',
+      hostDateTime: 'Fecha y hora del host',
       deleteTitle: 'Eliminar Host',
       deleteConfirm: '¿Seguro que deseas eliminar la máquina'
     },
@@ -306,7 +313,7 @@ export const translations = {
     nav: {
       hosts: 'Docker Hosts',
       containers: 'Containers',
-      users: 'Users (SQLite)',
+      users: 'Users',
       tools: 'Docker Log Files',
       settings: 'Settings',
       openMenu: 'Open menu',
@@ -359,6 +366,13 @@ export const translations = {
       helpEnv:
         'Machine classification (Local, Staging, or Production) to organize your servers.',
       saveHost: 'Save Host',
+      standaloneNotice:
+        'Standalone mode: this panel manages only the local Docker Engine on this machine via Unix socket.',
+      testBtn: 'Test Connection',
+      testingBtn: 'Testing...',
+      testSuccess: 'Successfully connected to Docker Engine',
+      testError: 'Failed to connect to Docker Engine',
+      hostDateTime: 'Host date & time',
       deleteTitle: 'Delete Host',
       deleteConfirm: 'Are you sure you want to delete the machine'
     },

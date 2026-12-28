@@ -264,6 +264,23 @@ async function handleExecUpgrade(fastify, req, socket, auth) {
   socket.on('error', cleanup);
 }
 
+function getHostTimeSnapshot() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const offsetMin = -now.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const absMin = Math.abs(offsetMin);
+  const gmt = `GMT${sign}${pad(Math.floor(absMin / 60))}:${pad(absMin % 60)}`;
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  return {
+    iso: now.toISOString(),
+    date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+    time: `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`,
+    gmt,
+    timezone
+  };
+}
+
 export async function websocketPlugin(fastify) {
   const clients = new Set();
 
@@ -286,7 +303,13 @@ export async function websocketPlugin(fastify) {
           fastify.hostService.listHosts(),
           fastify.schedulerService.listJobs()
         ]);
-        wsHub.broadcast({ type: 'hosts:update', hosts, jobs, timestamp: new Date().toISOString() });
+        wsHub.broadcast({
+          type: 'hosts:update',
+          hosts,
+          jobs,
+          hostTime: getHostTimeSnapshot(),
+          timestamp: new Date().toISOString()
+        });
       } catch (err) {
         fastify.log.error({ err }, 'Failed to broadcast hosts state over WebSocket');
       }
@@ -377,6 +400,7 @@ export async function websocketPlugin(fastify) {
               type: 'hosts:update',
               hosts,
               jobs,
+              hostTime: getHostTimeSnapshot(),
               timestamp: new Date().toISOString()
             })
           )
@@ -387,7 +411,15 @@ export async function websocketPlugin(fastify) {
     }
   });
 
+  const clockTimer = setInterval(() => {
+    if (clients.size > 0) {
+      wsHub.broadcast({ type: 'host:time', hostTime: getHostTimeSnapshot() });
+    }
+  }, 1000);
+  clockTimer.unref?.();
+
   fastify.addHook('onClose', async () => {
+    clearInterval(clockTimer);
     for (const socket of clients) {
       socket.destroy();
     }

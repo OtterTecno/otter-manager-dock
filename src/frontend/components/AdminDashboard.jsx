@@ -63,6 +63,17 @@ function FieldLabel({ label, required = false, help }) {
   );
 }
 
+function createStandaloneHostForm() {
+  const rand = Math.random().toString(16).slice(2, 10).padEnd(8, '0');
+  return {
+    name: `otter-host-${rand}`,
+    host: '/var/run/docker.sock',
+    protocol: 'unix',
+    port: '',
+    environment: 'local'
+  };
+}
+
 export function AdminDashboard({ user }) {
   const { t } = useI18n();
   const isAdmin = user?.role === 'admin';
@@ -72,6 +83,7 @@ export function AdminDashboard({ user }) {
   const [hosts, setHosts] = useState([]);
   const [selectedHostId, setSelectedHostId] = useState('');
   const [wsConnected, setWsConnected] = useState(false);
+  const [hostTime, setHostTime] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [jobIntervals, setJobIntervals] = useState({});
   const [runningJobId, setRunningJobId] = useState('');
@@ -105,15 +117,10 @@ export function AdminDashboard({ user }) {
   const [error, setError] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [showCreateHostModal, setShowCreateHostModal] = useState(false);
   const [deleteHostTarget, setDeleteHostTarget] = useState(null);
-  const [newHostForm, setNewHostForm] = useState({
-    name: '',
-    host: '/var/run/docker.sock',
-    protocol: 'unix',
-    port: '',
-    environment: 'local'
-  });
+  const [newHostForm, setNewHostForm] = useState(createStandaloneHostForm);
+  const [testingHost, setTestingHost] = useState(false);
+  const [hostTestResult, setHostTestResult] = useState(null);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -233,6 +240,9 @@ export function AdminDashboard({ user }) {
           if (msg.type === 'hosts:update') {
             if (Array.isArray(msg.hosts)) setHosts(msg.hosts);
             if (Array.isArray(msg.jobs)) setJobs(msg.jobs);
+            if (msg.hostTime) setHostTime(msg.hostTime);
+          } else if (msg.type === 'host:time' && msg.hostTime) {
+            setHostTime(msg.hostTime);
           }
         } catch {
           // Ignore malformed WS frames
@@ -275,17 +285,24 @@ export function AdminDashboard({ user }) {
         port: parsedPort,
         environment: newHostForm.environment
       });
-      setShowCreateHostModal(false);
-      setNewHostForm({
-        name: '',
-        host: '/var/run/docker.sock',
-        protocol: 'unix',
-        port: '',
-        environment: 'local'
-      });
+      setNewHostForm(createStandaloneHostForm());
+      setHostTestResult(null);
       await loadData();
     } catch (err) {
       setError(err.message);
+    }
+  }
+
+  async function handleTestHost() {
+    setTestingHost(true);
+    setHostTestResult(null);
+    try {
+      const res = await api.testHost({ host: newHostForm.host });
+      setHostTestResult({ ok: true, metrics: res.data });
+    } catch (err) {
+      setHostTestResult({ ok: false, error: err.message });
+    } finally {
+      setTestingHost(false);
     }
   }
 
@@ -512,7 +529,6 @@ export function AdminDashboard({ user }) {
   }
 
   const connectedHostsCount = hosts.filter((h) => h.status === 'connected').length;
-
   const inputClass =
     'w-full rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50/20 dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white dark:focus:bg-slate-800 transition';
 
@@ -549,18 +565,13 @@ export function AdminDashboard({ user }) {
               setActiveTab('hosts');
               setMobileMenuOpen(false);
             }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'hosts'
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'hosts'
               ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
               : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
               }`}
           >
-            <span className="inline-flex items-center gap-2.5">
-              <ServerIcon className="w-4 h-4" />
-              {t('nav.hosts')}
-            </span>
-            <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
-              {hosts.length}
-            </span>
+            <ServerIcon className="w-4 h-4" />
+            <span>{t('nav.hosts')}</span>
           </button>
 
           <button
@@ -569,18 +580,13 @@ export function AdminDashboard({ user }) {
               setActiveTab('containers');
               setMobileMenuOpen(false);
             }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'containers'
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'containers'
               ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
               : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
               }`}
           >
-            <span className="inline-flex items-center gap-2.5">
-              <CubeIcon className="w-4 h-4" />
-              {t('nav.containers')}
-            </span>
-            <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
-              {stats.total}
-            </span>
+            <CubeIcon className="w-4 h-4" />
+            <span>{t('nav.containers')}</span>
           </button>
 
           {isAdmin && (
@@ -590,18 +596,13 @@ export function AdminDashboard({ user }) {
                 setActiveTab('users');
                 setMobileMenuOpen(false);
               }}
-              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'users'
+              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'users'
                 ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
                 }`}
             >
-              <span className="inline-flex items-center gap-2.5">
-                <UsersIcon className="w-4 h-4" />
-                {t('nav.users')}
-              </span>
-              <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
-                {users.length}
-              </span>
+              <UsersIcon className="w-4 h-4" />
+              <span>{t('nav.users')}</span>
             </button>
           )}
 
@@ -612,18 +613,13 @@ export function AdminDashboard({ user }) {
                 setActiveTab('tools');
                 setMobileMenuOpen(false);
               }}
-              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'tools'
+              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'tools'
                 ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
                 }`}
             >
-              <span className="inline-flex items-center gap-2.5">
-                <WrenchIcon className="w-4 h-4" />
-                {t('nav.tools')}
-              </span>
-              <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
-                {logFiles.length}
-              </span>
+              <WrenchIcon className="w-4 h-4" />
+              <span>{t('nav.tools')}</span>
             </button>
           )}
 
@@ -634,18 +630,13 @@ export function AdminDashboard({ user }) {
                 setActiveTab('settings');
                 setMobileMenuOpen(false);
               }}
-              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'settings'
+              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'settings'
                 ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
                 }`}
             >
-              <span className="inline-flex items-center gap-2.5">
-                <SettingsIcon className="w-4 h-4" />
-                {t('nav.settings')}
-              </span>
-              <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
-                {jobs.filter((j) => j.enabled).length}
-              </span>
+              <SettingsIcon className="w-4 h-4" />
+              <span>{t('nav.settings')}</span>
             </button>
           )}
 
@@ -759,17 +750,7 @@ export function AdminDashboard({ user }) {
             </span>
             <ThemeToggle />
             <LanguageSwitcher />
-            {activeTab === 'hosts' && isAdmin ? (
-              <button
-                type="button"
-                onClick={() => setShowCreateHostModal(true)}
-                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <PlusIcon className="w-4 h-4" />
-                <span>{t('hosts.addShort').replace('+ ', '')}</span>
-                <span className="hidden sm:inline">{t('hosts.addLong')}</span>
-              </button>
-            ) : activeTab === 'containers' && isAdmin ? (
+            {activeTab === 'containers' && isAdmin ? (
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
@@ -809,72 +790,129 @@ export function AdminDashboard({ user }) {
 
           {activeTab === 'hosts' ? (
             <>
-              <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                      {t('hosts.totalMachines')}
-                    </p>
-                    <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-                      {hosts.length}
-                    </p>
-                  </div>
-                  <div className="w-10 h-10 rounded-xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center">
-                    <ServerIcon className="w-5 h-5" />
-                  </div>
-                </div>
-                <div className="bg-yellow-400 rounded-2xl border border-yellow-300 p-4 sm:p-5 shadow-xs flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
-                      {t('hosts.connected')}
-                    </p>
-                    <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
-                      {connectedHostsCount}
-                    </p>
-                  </div>
-                  <div className="w-10 h-10 rounded-xl bg-white/80 text-slate-900 flex items-center justify-center">
-                    <LinkIcon className="w-5 h-5" />
-                  </div>
-                </div>
-                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex items-center justify-between">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                      {t('hosts.disconnected')}
-                    </p>
-                    <p className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-                      {hosts.length - connectedHostsCount}
-                    </p>
-                  </div>
-                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center">
-                    <UnlinkIcon className="w-5 h-5" />
-                  </div>
-                </div>
-              </section>
-
               {!loading && hosts.length === 0 ? (
-                <section className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-yellow-300 dark:border-slate-700 p-8 sm:p-12 text-center space-y-4">
-                  <div className="w-12 h-12 mx-auto rounded-2xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center">
-                    <ServerIcon className="w-6 h-6" />
-                  </div>
-                  <div>
+                isAdmin ? (
+                  <section className="w-full bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
+                    <div className="bg-yellow-400 px-6 py-4 flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-white/80 text-slate-900 flex items-center justify-center shrink-0">
+                        <ServerIcon className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-base sm:text-lg font-bold text-slate-900">
+                          {t('hosts.modalTitle')}
+                        </h3>
+                        <p className="text-xs font-medium text-slate-800/80">
+                          {t('hosts.modalSubtitle')}
+                        </p>
+                      </div>
+                    </div>
+                    <form onSubmit={handleCreateHost} className="p-6 space-y-5">
+                      <div>
+                        <FieldLabel
+                          label={t('hosts.fieldName')}
+                          required
+                          help={t('hosts.helpName')}
+                        />
+                        <input
+                          type="text"
+                          readOnly
+                          value={newHostForm.name}
+                          className={`${inputClass} opacity-80 cursor-not-allowed`}
+                        />
+                      </div>
+
+                      <div>
+                        <FieldLabel
+                          label={t('hosts.fieldHost')}
+                          required
+                          help={t('hosts.helpHost')}
+                        />
+                        <input
+                          type="text"
+                          required
+                          minLength={2}
+                          value={newHostForm.host}
+                          onChange={(e) =>
+                            setNewHostForm({ ...newHostForm, host: e.target.value })
+                          }
+                          placeholder="/var/run/docker.sock"
+                          className={inputClass}
+                        />
+                      </div>
+
+                      <div className="rounded-xl bg-yellow-50 dark:bg-yellow-400/10 border border-yellow-200 dark:border-yellow-500/30 px-4 py-3 text-xs text-slate-700 dark:text-yellow-200 leading-relaxed">
+                        {t('hosts.standaloneNotice')}
+                      </div>
+
+                      {hostTestResult && (
+                        <div
+                          className={`rounded-xl px-4 py-3 text-xs border ${
+                            hostTestResult.ok
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                              : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-700 dark:text-red-300'
+                          }`}
+                        >
+                          {hostTestResult.ok ? (
+                            <div className="space-y-1">
+                              <p className="font-bold">✓ {t('hosts.testSuccess')}</p>
+                              {hostTestResult.metrics && (
+                                <p className="font-mono text-[11px] opacity-90">
+                                  Docker {hostTestResult.metrics.dockerVersion || '-'} ·{' '}
+                                  {hostTestResult.metrics.cpus || 0} CPU ·{' '}
+                                  {hostTestResult.metrics.memoryGb || 0} GB RAM ·{' '}
+                                  {hostTestResult.metrics.containersTotal || 0}{' '}
+                                  {t('hosts.colContainers').toLowerCase()}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="font-semibold">
+                              ✕ {t('hosts.testError')}: {hostTestResult.error}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-yellow-100 dark:border-slate-800">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          <span className="text-red-500 font-bold">*</span>{' '}
+                          {t('common.requiredFields')}
+                        </p>
+                        <div className="flex flex-col-reverse sm:flex-row gap-2">
+                          <button
+                            type="button"
+                            disabled={testingHost}
+                            onClick={handleTestHost}
+                            className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50 dark:bg-slate-800 hover:bg-yellow-100 dark:hover:bg-slate-700 text-slate-800 dark:text-yellow-300 text-sm font-bold inline-flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-60"
+                          >
+                            <LinkIcon className="w-4 h-4" />
+                            {testingHost ? t('hosts.testingBtn') : t('hosts.testBtn')}
+                          </button>
+                          <button
+                            type="submit"
+                            className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-sm font-bold shadow-xs cursor-pointer"
+                          >
+                            {t('hosts.saveHost')}
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  </section>
+                ) : (
+                  <section className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-yellow-300 dark:border-slate-700 p-8 sm:p-12 text-center space-y-3">
+                    <div className="w-12 h-12 mx-auto rounded-2xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center">
+                      <ServerIcon className="w-6 h-6" />
+                    </div>
                     <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                       {t('hosts.emptyTitle')}
                     </h3>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
+                    <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                       {t('hosts.emptyDesc')}
                     </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateHostModal(true)}
-                    className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-sm px-5 py-2.5 shadow-sm inline-flex items-center gap-2 transition cursor-pointer"
-                  >
-                    <PlusIcon className="w-4 h-4" />
-                    {t('hosts.addFirst').replace('+ ', '')}
-                  </button>
-                </section>
+                  </section>
+                )
               ) : (
-                <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+                <section className="w-full space-y-4">
                   {hosts.map((h) => (
                     <div
                       key={h.id}
@@ -936,7 +974,7 @@ export function AdminDashboard({ user }) {
                         {/* Resource Tiles */}
                         {h.metrics ? (
                           <div className="space-y-2.5">
-                            <div className="grid grid-cols-2 gap-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                               <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3 border border-slate-100 dark:border-slate-700/60">
                                 <span className="text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 block">
                                   CPU
@@ -952,6 +990,23 @@ export function AdminDashboard({ user }) {
                                 <span className="text-lg font-black text-slate-900 dark:text-white">
                                   {h.metrics.memTotal}
                                 </span>
+                              </div>
+                              <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3 border border-slate-100 dark:border-slate-700/60">
+                                <span className="text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 block">
+                                  {t('hosts.hostDateTime')}
+                                </span>
+                                {hostTime ? (
+                                  <div className="mt-0.5">
+                                    <span className="text-lg font-black font-mono text-slate-900 dark:text-white block leading-tight">
+                                      {hostTime.time}
+                                    </span>
+                                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                      {hostTime.date} · {hostTime.gmt} ({hostTime.timezone})
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-sm font-mono text-slate-400">--:--:--</span>
+                                )}
                               </div>
                             </div>
 
@@ -2097,137 +2152,6 @@ export function AdminDashboard({ user }) {
                 ))
               )}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Create Host Modal */}
-      {showCreateHostModal && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-            <div className="bg-yellow-400 px-6 sm:px-8 py-5 flex items-center justify-between sticky top-0 z-10">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-white/80 text-slate-900 flex items-center justify-center">
-                  <ServerIcon className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900">{t('hosts.modalTitle')}</h3>
-                  <p className="text-xs font-medium text-slate-800/80">
-                    {t('hosts.modalSubtitle')}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCreateHostModal(false)}
-                className="w-8 h-8 rounded-lg bg-white/70 hover:bg-white text-slate-900 flex items-center justify-center cursor-pointer"
-                aria-label={t('common.close')}
-              >
-                <CloseIcon className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateHost} className="p-6 sm:p-8 space-y-5">
-              <div>
-                <FieldLabel label={t('hosts.fieldName')} required help={t('hosts.helpName')} />
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  value={newHostForm.name}
-                  onChange={(e) => setNewHostForm({ ...newHostForm, name: e.target.value })}
-                  placeholder="Servidor Producción 01"
-                  className={inputClass}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
-                <div className="sm:col-span-4">
-                  <FieldLabel
-                    label={t('hosts.fieldProtocol')}
-                    required
-                    help={t('hosts.helpProtocol')}
-                  />
-                  <select
-                    value={newHostForm.protocol}
-                    onChange={(e) => setNewHostForm({ ...newHostForm, protocol: e.target.value })}
-                    className={selectClass}
-                  >
-                    <option value="tcp">tcp</option>
-                    <option value="tls">tls</option>
-                    <option value="ssh">ssh</option>
-                    <option value="unix">unix</option>
-                  </select>
-                </div>
-                <div className="sm:col-span-8">
-                  <FieldLabel label={t('hosts.fieldHost')} required help={t('hosts.helpHost')} />
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    value={newHostForm.host}
-                    onChange={(e) => setNewHostForm({ ...newHostForm, host: e.target.value })}
-                    placeholder={
-                      newHostForm.protocol === 'unix'
-                        ? '/var/run/docker.sock'
-                        : '192.168.1.50'
-                    }
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {newHostForm.protocol !== 'unix' && (
-                  <div>
-                    <FieldLabel label={t('hosts.fieldPort')} help={t('hosts.helpPort')} />
-                    <input
-                      type="number"
-                      min={1}
-                      max={65535}
-                      value={newHostForm.port}
-                      onChange={(e) => setNewHostForm({ ...newHostForm, port: e.target.value })}
-                      placeholder="2375"
-                      className={inputClass}
-                    />
-                  </div>
-                )}
-                <div className={newHostForm.protocol === 'unix' ? 'sm:col-span-2' : ''}>
-                  <FieldLabel label={t('hosts.fieldEnv')} required help={t('hosts.helpEnv')} />
-                  <select
-                    value={newHostForm.environment}
-                    onChange={(e) =>
-                      setNewHostForm({ ...newHostForm, environment: e.target.value })
-                    }
-                    className={selectClass}
-                  >
-                    <option value="local">{t('common.local')}</option>
-                    <option value="staging">{t('common.staging')}</option>
-                    <option value="production">{t('common.production')}</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-yellow-100 dark:border-slate-800">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  <span className="text-red-500 font-bold">*</span> {t('common.requiredFields')}
-                </p>
-                <div className="flex flex-col-reverse sm:flex-row gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateHostModal(false)}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
-                  >
-                    {t('common.cancel')}
-                  </button>
-                  <button
-                    type="submit"
-                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-sm font-bold shadow-xs cursor-pointer"
-                  >
-                    {t('hosts.saveHost')}
-                  </button>
-                </div>
-              </div>
-            </form>
           </div>
         </div>
       )}

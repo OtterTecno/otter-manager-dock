@@ -1,4 +1,5 @@
 // ESM
+import crypto from 'node:crypto';
 import {
   fetchDockerHostInfo,
   fetchDockerContainers,
@@ -40,8 +41,32 @@ export class HostService {
   }
 
   async createHost(payload) {
-    const created = await this.hostRepository.create(payload);
+    const existingHosts = await this.hostRepository.findAll();
+    if (existingHosts.length >= 1) {
+      const err = new Error('Modo standalone: ya existe un host local registrado.');
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const generatedName = `otter-host-${crypto.randomBytes(4).toString('hex')}`;
+    const created = await this.hostRepository.create({
+      name: generatedName,
+      host: payload.host || '/var/run/docker.sock',
+      protocol: 'unix',
+      port: null,
+      environment: 'local'
+    });
     return { ...created, metrics: null };
+  }
+
+  async testConnection(payload) {
+    const target = {
+      protocol: 'unix',
+      host: payload.host || '/var/run/docker.sock',
+      port: null
+    };
+    const metrics = await fetchDockerHostInfo(target);
+    return metrics;
   }
 
   async toggleConnection(id, action) {

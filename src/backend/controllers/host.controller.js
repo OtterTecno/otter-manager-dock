@@ -25,16 +25,32 @@ export function createHostController(hostService) {
     },
 
     async create(request, reply) {
-      const host = await hostService.createHost(request.body);
-      request.server.auditLogService?.writeAudit({
-        level: 'info',
-        action: 'HOST_CREATE',
-        user: request.user?.email,
-        ip: request.ip,
-        message: `Host registrado: ${host.name} (${host.protocol}://${host.host})`
-      });
-      request.server.wsHub?.broadcastHostsState();
-      return reply.code(201).send({ data: host });
+      try {
+        const host = await hostService.createHost(request.body);
+        request.server.auditLogService?.writeAudit({
+          level: 'info',
+          action: 'HOST_CREATE',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host registrado: ${host.name} (${host.protocol}://${host.host})`
+        });
+        request.server.wsHub?.broadcastHostsState();
+        return reply.code(201).send({ data: host });
+      } catch (err) {
+        if (err.statusCode) {
+          return reply.code(err.statusCode).send({ error: err.message });
+        }
+        throw err;
+      }
+    },
+
+    async testConnection(request, reply) {
+      try {
+        const metrics = await hostService.testConnection(request.body || {});
+        return reply.code(200).send({ ok: true, data: metrics });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
     },
 
     async connection(request, reply) {

@@ -13,19 +13,37 @@ export async function hostRoutes(fastify) {
       schema: {
         body: {
           type: 'object',
-          required: ['name', 'host'],
+          required: ['host'],
           additionalProperties: false,
           properties: {
-            name: { type: 'string', minLength: 2, maxLength: 80 },
+            name: { type: 'string', maxLength: 80 },
             host: { type: 'string', minLength: 2, maxLength: 200 },
-            protocol: { type: 'string', enum: ['unix', 'tcp', 'tls', 'ssh'] },
-            port: { type: ['integer', 'null'], minimum: 1, maximum: 65535 },
-            environment: { type: 'string', enum: ['local', 'staging', 'production'] }
+            protocol: { type: 'string', enum: ['unix'] },
+            port: { type: ['integer', 'null'] },
+            environment: { type: 'string', enum: ['local'] }
           }
         }
       }
     },
     controller.create
+  );
+
+  fastify.post(
+    '/test',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['host'],
+          additionalProperties: false,
+          properties: {
+            host: { type: 'string', minLength: 2, maxLength: 200 }
+          }
+        }
+      }
+    },
+    controller.testConnection
   );
 
   fastify.post(

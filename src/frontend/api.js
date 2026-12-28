@@ -92,6 +92,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
+  testHost: (payload) =>
+    request('/api/hosts/test', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
   hostConnection: (id, action) =>
     request(`/api/hosts/${encodeURIComponent(id)}/connection`, {
       method: 'POST',

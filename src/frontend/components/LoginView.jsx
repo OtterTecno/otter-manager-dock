@@ -111,14 +111,6 @@ export function LoginView({ onAuthenticated }) {
           >
             {loading ? t('login.submitting') : t('login.submit')}
           </button>
-
-          <p className="text-xs text-center text-slate-500 dark:text-slate-400">
-            {t('login.hintPrefix')}{' '}
-            <code className="bg-yellow-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-slate-800 dark:text-yellow-300">
-              ADMIN_PASSWORD
-            </code>{' '}
-            {t('login.hintSuffix')}
-          </p>
         </form>
       </div>
     </div>
