@@ -275,6 +275,44 @@ export function createHostController(hostService) {
         });
         return reply.code(502).send({ error: err.message });
       }
+    },
+
+    async recreateContainer(request, reply) {
+      const { id, containerId } = request.params;
+      try {
+        const res = await hostService.recreateHostContainer(id, containerId, request.body);
+        if (!res) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        const endpoint = `${res.host.protocol}://${res.host.host}${res.host.port ? `:${res.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'info',
+          action: 'CONTAINER_RECREATE',
+          user: request.user?.email,
+          hostName: res.host.name,
+          endpoint,
+          containerId: res.created.id,
+          message: `Contenedor editado/recreado: ${res.created.name} (${request.body.image})`
+        });
+        request.server.auditLogService?.writeAudit({
+          level: 'info',
+          action: 'CONTAINER_RECREATE',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host ${res.host.name}: contenedor editado ${res.created.name}`
+        });
+        request.server.wsHub?.broadcastHostsState();
+        return reply.code(200).send({ data: res.created });
+      } catch (err) {
+        request.server.dockerLogService?.writeAction({
+          level: 'error',
+          action: 'CONTAINER_RECREATE_ERROR',
+          user: request.user?.email,
+          containerId,
+          message: `Error editando contenedor ${containerId.slice(0, 12)}: ${err.message}`
+        });
+        return reply.code(502).send({ error: err.message });
+      }
     }
   };
 }

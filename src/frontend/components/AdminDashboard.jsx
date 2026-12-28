@@ -24,7 +24,8 @@ import {
   FileTextIcon,
   EyeIcon,
   WrenchIcon,
-  TerminalIcon
+  TerminalIcon,
+  EditIcon
 } from './Icons.jsx';
 
 function FieldLabel({ label, required = false, help }) {
@@ -1364,102 +1365,33 @@ export function AdminDashboard({ user }) {
                                   </span>
                                 </td>
                                 <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                                  <div className="inline-flex items-center justify-end gap-2.5 relative">
+                                  <div className="inline-flex items-center justify-end gap-2.5">
                                     <button
                                       type="button"
-                                      onClick={() => handleToggleInspectContainer(c, 'overview')}
+                                      onClick={() => handleToggleInspectContainer(c, 'logs')}
                                       title={t('containers.inspect')}
                                       aria-label={t('containers.inspect')}
                                       className={`p-1 transition cursor-pointer ${
-                                        isInspected
+                                        isInspected && inspectedContainer.tab !== 'edit'
                                           ? 'text-yellow-500'
                                           : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400'
                                       }`}
                                     >
                                       <EyeIcon className="w-4 h-4" />
                                     </button>
-                                    <div className="relative">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setOpenToolsRowId((prev) => (prev === c.id ? '' : c.id))
-                                        }
-                                        title={t('nav.tools')}
-                                        aria-label={t('nav.tools')}
-                                        className={`p-1 transition cursor-pointer ${
-                                          openToolsRowId === c.id
-                                            ? 'text-yellow-500'
-                                            : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400'
-                                        }`}
-                                      >
-                                        <WrenchIcon className="w-4 h-4" />
-                                      </button>
-                                      {openToolsRowId === c.id && (
-                                        <div className="absolute right-0 mt-1.5 w-60 rounded-2xl bg-white dark:bg-slate-900 border border-yellow-200 dark:border-slate-700 shadow-2xl p-3.5 z-40 text-left space-y-3">
-                                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-yellow-100 dark:border-slate-800">
-                                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white truncate">
-                                              <TerminalIcon className="w-3.5 h-3.5 text-yellow-500 shrink-0" />
-                                              {c.name}
-                                            </span>
-                                            <button
-                                              type="button"
-                                              onClick={() => handleToggleInspectContainer(c, 'logs')}
-                                              title={t('inspector.tabs.logs')}
-                                              className="px-2 py-0.5 rounded-md bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-800 dark:text-yellow-300 inline-flex items-center gap-1 cursor-pointer"
-                                            >
-                                              <FileTextIcon className="w-3 h-3" />
-                                              Logs
-                                            </button>
-                                          </div>
-
-                                          <div className="space-y-2">
-                                            <div>
-                                              <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-                                                Shell
-                                              </label>
-                                              <select
-                                                value={connectShell}
-                                                onChange={(e) => setConnectShell(e.target.value)}
-                                                className="w-full rounded-lg border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                                              >
-                                                <option value="sh">Shell (sh)</option>
-                                                <option value="bash">Bash (bash)</option>
-                                              </select>
-                                            </div>
-                                            <div>
-                                              <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-                                                User
-                                              </label>
-                                              <select
-                                                value={connectUser}
-                                                onChange={(e) => setConnectUser(e.target.value)}
-                                                className="w-full rounded-lg border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                                              >
-                                                <option value="root">root</option>
-                                                <option value="node">node</option>
-                                                <option value="default">default</option>
-                                              </select>
-                                            </div>
-                                            <button
-                                              type="button"
-                                              disabled={c.status !== 'running'}
-                                              onClick={() => {
-                                                setOpenToolsRowId('');
-                                                setTerminalSession({
-                                                  shell: connectShell,
-                                                  user: connectUser
-                                                });
-                                                handleToggleInspectContainer(c, 'console');
-                                              }}
-                                              className="w-full py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                                            >
-                                              <TerminalIcon className="w-3.5 h-3.5" />
-                                              {t('hosts.connect')}
-                                            </button>
-                                          </div>
-                                        </div>
-                                      )}
-                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleInspectContainer(c, 'edit')}
+                                      title={t('inspector.tabs.edit')}
+                                      aria-label={t('inspector.tabs.edit')}
+                                      className={`p-1 transition cursor-pointer ${
+                                        isInspected && inspectedContainer.tab === 'edit'
+                                          ? 'text-yellow-500'
+                                          : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400'
+                                      }`}
+                                    >
+                                      <EditIcon className="w-4 h-4" />
+                                    </button>
                                     {c.status === 'running' ? (
                                       <>
                                         <button
@@ -1516,6 +1448,7 @@ export function AdminDashboard({ user }) {
                                       loading={inspectedContainer.loading}
                                       initialTab={inspectedContainer.tab}
                                       initialConsoleConfig={terminalSession}
+                                      onUpdated={loadData}
                                       onClose={() => {
                                         setTerminalSession(null);
                                         setInspectedContainer({

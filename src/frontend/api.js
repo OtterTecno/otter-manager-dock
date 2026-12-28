@@ -132,6 +132,14 @@ export const api = {
         body: JSON.stringify(payload)
       }
     ),
+  recreateHostContainer: (hostId, containerId, payload) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/recreate`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    ),
   getJobs: () => request('/api/jobs'),
   updateJob: (id, payload) =>
     request(`/api/jobs/${encodeURIComponent(id)}`, {

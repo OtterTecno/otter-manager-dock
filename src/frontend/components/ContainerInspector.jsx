@@ -2,11 +2,13 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../api.js';
 import { useI18n } from '../i18n/I18nContext.jsx';
 import { CubeIcon, CloseIcon, RefreshIcon, CopyIcon, CheckIcon } from './Icons.jsx';
+import { ContainerEditor } from './ContainerEditor.jsx';
 
 const TAB_IDS = [
   'logs',
   'console',
   'overview',
+  'edit',
   'image',
   'processes',
   'network',
@@ -17,6 +19,141 @@ const TAB_IDS = [
   'resources',
   'health'
 ];
+
+const ANSI_COLORS = {
+  30: 'text-slate-500',
+  31: 'text-red-400',
+  32: 'text-emerald-400',
+  33: 'text-yellow-300',
+  34: 'text-sky-400',
+  35: 'text-fuchsia-400',
+  36: 'text-cyan-400',
+  37: 'text-slate-100',
+  90: 'text-slate-400',
+  91: 'text-red-300',
+  92: 'text-emerald-300',
+  93: 'text-yellow-200',
+  94: 'text-sky-300',
+  95: 'text-fuchsia-300',
+  96: 'text-cyan-300',
+  97: 'text-white'
+};
+
+function applyTerminalChunk(prevText, chunk) {
+  let text = prevText;
+
+  // Handle full-screen clear (`clear` or `top` redraw)
+  const clearMatch = chunk.lastIndexOf('\u001b[2J');
+  const homeClearMatch = chunk.lastIndexOf('\u001b[H\u001b[J');
+  let incoming = chunk;
+  if (clearMatch !== -1 || homeClearMatch !== -1) {
+    const cutAt = Math.max(clearMatch + 4, homeClearMatch + 6);
+    text = '';
+    incoming = chunk.slice(cutAt);
+  }
+
+  // Strip bell and non-SGR/non-erase control sequences
+  incoming = incoming
+    .replace(/\u0007/g, '')
+    .replace(/\u001b\[[0-9;?]*[A-GI-JL-Za-z]/g, (seq) => (seq.endsWith('m') || seq.endsWith('K') ? seq : ''));
+
+  const lines = text.split('\n');
+  let curLine = lines.pop() ?? '';
+
+  let i = 0;
+  while (i < incoming.length) {
+    const ch = incoming[i];
+
+    if (ch === '\r') {
+      if (incoming[i + 1] === '\n') {
+        lines.push(curLine);
+        curLine = '';
+        i += 2;
+      } else {
+        // Carriage return: reset current line for overwrite (used by Tab autocomplete & progress bars)
+        curLine = '';
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === '\n') {
+      lines.push(curLine);
+      curLine = '';
+      i += 1;
+      continue;
+    }
+
+    if (ch === '\b') {
+      if (incoming[i + 1] === ' ' && incoming[i + 2] === '\b') {
+        curLine = curLine.slice(0, -1);
+        i += 3;
+      } else {
+        curLine = curLine.slice(0, -1);
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === '\u001b' && incoming[i + 1] === '[') {
+      const m = /^\u001b\[[0-9;]*[mK]/.exec(incoming.slice(i));
+      if (m) {
+        if (m[0].endsWith('m')) {
+          curLine += m[0];
+        }
+        // \x1b[K (erase to end of line) is already handled by curLine slice
+        i += m[0].length;
+        continue;
+      }
+    }
+
+    curLine += ch;
+    i += 1;
+  }
+
+  lines.push(curLine);
+  const result = lines.join('\n');
+  return result.length > 30000 ? result.slice(-30000) : result;
+}
+
+function AnsiOutput({ text }) {
+  // Strip non-SGR ANSI sequences and normalize CRLF
+  const cleaned = String(text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\u001b\[[0-9;?]*[A-LN-Za-z]/g, '');
+
+  const parts = cleaned.split(/(\u001b\[[0-9;]*m)/g);
+  let colorClass = 'text-slate-200';
+  let bold = false;
+
+  return (
+    <pre className="whitespace-pre-wrap break-all leading-relaxed">
+      {parts.map((part, idx) => {
+        const match = /^\u001b\[([0-9;]*)m$/.exec(part);
+        if (match) {
+          const codes = (match[1] || '0').split(';').map((n) => Number(n || 0));
+          for (const code of codes) {
+            if (code === 0) {
+              colorClass = 'text-slate-200';
+              bold = false;
+            } else if (code === 1) {
+              bold = true;
+            } else if (ANSI_COLORS[code]) {
+              colorClass = ANSI_COLORS[code];
+            }
+          }
+          return null;
+        }
+        if (!part) return null;
+        return (
+          <span key={idx} className={`${colorClass}${bold ? ' font-bold' : ''}`}>
+            {part}
+          </span>
+        );
+      })}
+    </pre>
+  );
+}
 
 function StatTile({ label, value, badge = null }) {
   return (
@@ -41,6 +178,7 @@ export function ContainerInspector({
   loading,
   initialTab = 'logs',
   initialConsoleConfig = null,
+  onUpdated,
   onClose
 }) {
   const { t } = useI18n();
@@ -60,11 +198,10 @@ export function ContainerInspector({
   const [consoleShell, setConsoleShell] = useState(initialConsoleConfig?.shell || 'sh');
   const [consoleUser, setConsoleUser] = useState(initialConsoleConfig?.user || 'root');
   const [consoleConnected, setConsoleConnected] = useState(Boolean(initialConsoleConfig));
-  const [consoleCmd, setConsoleCmd] = useState('');
-  const [consoleRunning, setConsoleRunning] = useState(false);
-  const [consoleHistory, setConsoleHistory] = useState([]);
+  const [ttyOutput, setTtyOutput] = useState('');
   const logsBoxRef = useRef(null);
   const consoleBoxRef = useRef(null);
+  const consoleWsRef = useRef(null);
 
   useEffect(() => {
     if (initialConsoleConfig) {
@@ -74,49 +211,109 @@ export function ContainerInspector({
     }
   }, [initialConsoleConfig]);
 
-  async function handleRunConsole(e) {
-    e.preventDefault();
-    const trimmed = consoleCmd.trim();
-    if (!trimmed || !hostId || !details?.id || consoleRunning || !consoleConnected) return;
-    if (trimmed === 'clear') {
-      setConsoleHistory([]);
-      setConsoleCmd('');
+  useEffect(() => {
+    if (tab !== 'console' || !consoleConnected || !hostId || !details?.id || !details.state?.running) {
+      if (consoleWsRef.current && consoleWsRef.current.readyState === WebSocket.OPEN) {
+        consoleWsRef.current.close();
+      }
+      consoleWsRef.current = null;
       return;
     }
-    setConsoleRunning(true);
-    setConsoleCmd('');
-    try {
-      const res = await api.execHostContainer(hostId, details.id, {
-        command: trimmed,
-        shell: consoleShell,
-        user: consoleUser
-      });
-      setConsoleHistory((prev) => [
-        ...prev,
-        {
-          cmd: trimmed,
-          shell: consoleShell,
-          output: res.data?.output || '',
-          exitCode: res.data?.exitCode ?? 0
-        }
-      ]);
-    } catch (err) {
-      setConsoleHistory((prev) => [
-        ...prev,
-        {
-          cmd: trimmed,
-          shell: consoleShell,
-          output: err.message || 'Error ejecutando comando',
-          exitCode: 1
-        }
-      ]);
-    } finally {
-      setConsoleRunning(false);
-      window.setTimeout(() => {
-        if (consoleBoxRef.current) {
-          consoleBoxRef.current.scrollTop = consoleBoxRef.current.scrollHeight;
-        }
-      }, 30);
+
+    let disposed = false;
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const qs = new URLSearchParams({
+      hostId,
+      containerId: details.id,
+      shell: consoleShell,
+      user: consoleUser
+    });
+    const ws = new WebSocket(`${proto}//${window.location.host}/api/ws/exec?${qs.toString()}`);
+    consoleWsRef.current = ws;
+    setTtyOutput(`Connecting to ${details.name} (/bin/${consoleShell}, user=${consoleUser})...\n`);
+
+    ws.onopen = () => {
+      if (disposed) {
+        ws.close();
+        return;
+      }
+      consoleBoxRef.current?.focus();
+    };
+
+    ws.onmessage = (event) => {
+      if (disposed) return;
+      const chunk = String(event.data || '');
+      setTtyOutput((prev) => applyTerminalChunk(prev, chunk));
+    };
+
+    ws.onclose = () => {
+      if (!disposed) {
+        setConsoleConnected(false);
+        setTtyOutput((prev) => `${prev}\n[Sesión cerrada]\n`);
+      }
+    };
+
+    return () => {
+      disposed = true;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      }
+      if (consoleWsRef.current === ws) {
+        consoleWsRef.current = null;
+      }
+    };
+  }, [tab, consoleConnected, hostId, details?.id, details?.name, details?.state?.running, consoleShell, consoleUser]);
+
+  useEffect(() => {
+    if (tab === 'console' && consoleBoxRef.current) {
+      consoleBoxRef.current.scrollTop = consoleBoxRef.current.scrollHeight;
+    }
+  }, [ttyOutput, tab]);
+
+  function handleConsoleKeyDown(e) {
+    const ws = consoleWsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    if (e.ctrlKey && !e.altKey && !e.metaKey) {
+      const key = e.key.toLowerCase();
+      if (key === 'c') {
+        e.preventDefault();
+        ws.send('\x03');
+        return;
+      }
+      if (key === 'd') {
+        e.preventDefault();
+        ws.send('\x04');
+        return;
+      }
+      if (key === 'l') {
+        e.preventDefault();
+        ws.send('\x0c');
+        setTtyOutput('');
+        return;
+      }
+      return;
+    }
+
+    if (e.metaKey || e.altKey) return;
+
+    const special = {
+      Enter: '\r',
+      Backspace: '\x7f',
+      Tab: '\t',
+      Escape: '\x1b',
+      ArrowUp: '\x1b[A',
+      ArrowDown: '\x1b[B',
+      ArrowRight: '\x1b[C',
+      ArrowLeft: '\x1b[D'
+    };
+
+    if (special[e.key]) {
+      e.preventDefault();
+      ws.send(special[e.key]);
+    } else if (e.key.length === 1) {
+      e.preventDefault();
+      ws.send(e.key);
     }
   }
 
@@ -348,7 +545,7 @@ export function ContainerInspector({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setConsoleHistory([])}
+                  onClick={() => setTtyOutput('')}
                   className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
                 >
                   {t('inspector.consoleClear')}
@@ -357,63 +554,21 @@ export function ContainerInspector({
 
               <div
                 ref={consoleBoxRef}
-                className="rounded-xl bg-slate-950 text-slate-100 border border-slate-800 p-3.5 h-64 overflow-y-auto font-mono text-xs space-y-3"
+                tabIndex={0}
+                onKeyDown={handleConsoleKeyDown}
+                onClick={() => consoleBoxRef.current?.focus()}
+                className="rounded-xl bg-slate-950 text-slate-100 border border-slate-800 focus:border-yellow-400 focus:outline-none p-4 h-72 overflow-y-auto font-mono text-xs cursor-text"
               >
                 {!consoleConnected ? (
                   <p className="text-slate-500">
-                    Selecciona Shell y User y haz clic en {t('hosts.connect')} para iniciar la consola.
+                    Selecciona Shell y User y haz clic en {t('hosts.connect')} para iniciar la consola interactiva (soporta top, Ctrl+C, q, cd, etc.).
                   </p>
-                ) : consoleHistory.length === 0 ? (
-                  <div className="text-slate-500 space-y-0.5">
-                    <p>Connecting to {details.name}...</p>
-                    <p>
-                      Shell: /bin/{consoleShell}, User: {consoleUser}
-                    </p>
-                  </div>
                 ) : (
-                  consoleHistory.map((item, idx) => (
-                    <div key={idx} className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-yellow-400 font-bold">
-                          # {item.cmd}
-                        </span>
-                        <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
-                            item.exitCode === 0
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-red-500/20 text-red-300'
-                          }`}
-                        >
-                          exit {item.exitCode}
-                        </span>
-                      </div>
-                      {item.output && (
-                        <pre className="whitespace-pre-wrap break-all text-slate-200 leading-relaxed">
-                          {item.output}
-                        </pre>
-                      )}
-                    </div>
-                  ))
+                  <div className="inline">
+                    <AnsiOutput text={ttyOutput} />
+                  </div>
                 )}
               </div>
-
-              <form onSubmit={handleRunConsole} className="flex gap-2">
-                <input
-                  type="text"
-                  value={consoleCmd}
-                  onChange={(e) => setConsoleCmd(e.target.value)}
-                  placeholder={t('inspector.consolePlaceholder')}
-                  disabled={consoleRunning || !consoleConnected}
-                  className="flex-1 rounded-xl border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 font-mono text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400 disabled:opacity-50"
-                />
-                <button
-                  type="submit"
-                  disabled={consoleRunning || !consoleConnected || !consoleCmd.trim()}
-                  className="px-4 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer disabled:opacity-50"
-                >
-                  {consoleRunning ? '...' : t('inspector.consoleRun')}
-                </button>
-              </form>
             </div>
           )
         ) : tab === 'overview' ? (
@@ -639,6 +794,16 @@ export function ContainerInspector({
               )}
             </div>
           </div>
+        ) : tab === 'edit' ? (
+          <ContainerEditor
+            hostId={hostId}
+            details={details}
+            onUpdated={() => {
+              onUpdated?.();
+              onClose?.();
+            }}
+            onCancel={() => setTab('overview')}
+          />
         ) : tab === 'image' ? (
           details.imageDetails ? (
             <div className="space-y-4">

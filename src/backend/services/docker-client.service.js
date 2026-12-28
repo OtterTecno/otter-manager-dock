@@ -20,7 +20,7 @@ function formatPorts(ports = []) {
   return Array.from(unique).join(', ') || '—';
 }
 
-function dockerRequest(hostRecord, { method = 'GET', path, body = null, timeoutMs = 4000 }) {
+export function dockerRequest(hostRecord, { method = 'GET', path, body = null, timeoutMs = 4000 }) {
   return new Promise((resolve, reject) => {
     const protocol = hostRecord.protocol;
     if (protocol !== 'unix' && protocol !== 'tcp') {
@@ -539,11 +539,17 @@ export async function execDockerContainerCommand(
   const safeId = encodeURIComponent(containerId);
   const safeShell = shell === 'bash' ? '/bin/bash' : '/bin/sh';
 
+  // Convert interactive `top` into a single batch snapshot so one-shot exec does not hang
+  let effectiveCommand = String(command || '').trim();
+  if (/^top(\s|$)/.test(effectiveCommand) && !/\s-(b|n)\b/.test(effectiveCommand)) {
+    effectiveCommand = 'top -b -n 1';
+  }
+
   const execBody = {
     AttachStdout: true,
     AttachStderr: true,
     Tty: true,
-    Cmd: [safeShell, '-c', command]
+    Cmd: [safeShell, '-c', effectiveCommand]
   };
   if (user && user !== 'default') {
     execBody.User = String(user);
@@ -585,4 +591,114 @@ export async function execDockerContainerCommand(
     output: startRes.body || '',
     exitCode
   };
+}
+
+export async function recreateDockerContainer(hostRecord, containerId, payload) {
+  const safeOldId = encodeURIComponent(containerId);
+
+  if (payload.pullImage && payload.image) {
+    await dockerRequest(hostRecord, {
+      method: 'POST',
+      path: `/images/create?fromImage=${encodeURIComponent(payload.image)}`,
+      timeoutMs: 60000
+    });
+  }
+
+  // Stop & remove existing container
+  try {
+    await dockerRequest(hostRecord, {
+      method: 'POST',
+      path: `/containers/${safeOldId}/stop`,
+      timeoutMs: 10000
+    });
+  } catch {
+    // Container may already be stopped
+  }
+
+  await dockerRequest(hostRecord, {
+    method: 'DELETE',
+    path: `/containers/${safeOldId}?force=1`,
+    timeoutMs: 10000
+  });
+
+  // Build ExposedPorts & PortBindings
+  const exposedPorts = {};
+  const portBindings = {};
+  for (const p of payload.ports || []) {
+    if (!p.containerPort) continue;
+    const proto = p.protocol === 'udp' ? 'udp' : 'tcp';
+    const key = `${p.containerPort}/${proto}`;
+    exposedPorts[key] = {};
+    if (p.hostPort) {
+      portBindings[key] = [{ HostIp: '0.0.0.0', HostPort: String(p.hostPort) }];
+    }
+  }
+
+  // Build Binds
+  const binds = (payload.volumes || [])
+    .filter((v) => v.source && v.destination)
+    .map((v) => `${v.source}:${v.destination}:${v.rw === false ? 'ro' : 'rw'}`);
+
+  // Build Env & Labels
+  const env = (payload.env || [])
+    .filter((e) => e.key)
+    .map((e) => `${e.key}=${e.value ?? ''}`);
+
+  const labels = {};
+  for (const l of payload.labels || []) {
+    if (l.key) labels[l.key] = String(l.value ?? '');
+  }
+
+  const hostConfig = {
+    RestartPolicy: { Name: payload.restartPolicy || 'no' },
+    NetworkMode: payload.networkMode || 'bridge',
+    PortBindings: portBindings,
+    Binds: binds,
+    Privileged: Boolean(payload.privileged)
+  };
+
+  if (payload.memoryMb && Number(payload.memoryMb) > 0) {
+    hostConfig.Memory = Math.round(Number(payload.memoryMb) * 1024 * 1024);
+  }
+  if (payload.cpus && Number(payload.cpus) > 0) {
+    hostConfig.NanoCpus = Math.round(Number(payload.cpus) * 1e9);
+  }
+
+  const createBody = {
+    Image: payload.image,
+    ExposedPorts: exposedPorts,
+    Env: env,
+    Labels: labels,
+    HostConfig: hostConfig
+  };
+
+  if (payload.cmd && payload.cmd.trim()) {
+    createBody.Cmd = payload.cmd.trim().split(/\s+/);
+  }
+  if (payload.entrypoint && payload.entrypoint.trim()) {
+    createBody.Entrypoint = payload.entrypoint.trim().split(/\s+/);
+  }
+  if (payload.workingDir && payload.workingDir.trim()) {
+    createBody.WorkingDir = payload.workingDir.trim();
+  }
+
+  const createRes = await dockerRequest(hostRecord, {
+    method: 'POST',
+    path: `/containers/create?name=${encodeURIComponent(payload.name)}`,
+    body: createBody,
+    timeoutMs: 15000
+  });
+
+  const created = JSON.parse(createRes.body);
+  const newId = created.Id;
+
+  if (payload.startAfterUpdate && newId) {
+    await dockerRequest(hostRecord, {
+      method: 'POST',
+      path: `/containers/${encodeURIComponent(newId)}/start`,
+      timeoutMs: 15000
+    });
+  }
+
+  return { id: newId, name: payload.name };
 }

@@ -236,4 +236,82 @@ export async function hostRoutes(fastify) {
     },
     controller.execContainer
   );
+
+  fastify.post(
+    '/:id/containers/:containerId/recreate',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'containerId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            containerId: { type: 'string', minLength: 3, maxLength: 128, pattern: '^[a-zA-Z0-9._-]+$' }
+          }
+        },
+        body: {
+          type: 'object',
+          required: ['name', 'image'],
+          additionalProperties: false,
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 120, pattern: '^[a-zA-Z0-9._-]+$' },
+            image: { type: 'string', minLength: 1, maxLength: 200 },
+            cmd: { type: 'string', maxLength: 500 },
+            entrypoint: { type: 'string', maxLength: 300 },
+            workingDir: { type: 'string', maxLength: 300 },
+            restartPolicy: { type: 'string', enum: ['no', 'always', 'unless-stopped', 'on-failure'] },
+            networkMode: { type: 'string', maxLength: 100 },
+            pullImage: { type: 'boolean' },
+            startAfterUpdate: { type: 'boolean' },
+            privileged: { type: 'boolean' },
+            memoryMb: { type: ['number', 'null'], minimum: 0 },
+            cpus: { type: ['number', 'null'], minimum: 0 },
+            ports: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  hostPort: { type: 'string', maxLength: 16 },
+                  containerPort: { type: 'string', maxLength: 16 },
+                  protocol: { type: 'string', enum: ['tcp', 'udp'] }
+                }
+              }
+            },
+            volumes: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  source: { type: 'string', maxLength: 300 },
+                  destination: { type: 'string', maxLength: 300 },
+                  rw: { type: 'boolean' }
+                }
+              }
+            },
+            env: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  key: { type: 'string', maxLength: 120 },
+                  value: { type: 'string', maxLength: 1000 }
+                }
+              }
+            },
+            labels: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  key: { type: 'string', maxLength: 160 },
+                  value: { type: 'string', maxLength: 500 }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    controller.recreateContainer
+  );
 }

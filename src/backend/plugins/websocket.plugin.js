@@ -1,6 +1,8 @@
 // ESM
 import crypto from 'node:crypto';
+import net from 'node:net';
 import { SESSION_COOKIE_NAME } from './security.plugin.js';
+import { dockerRequest } from '../services/docker-client.service.js';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -44,6 +46,207 @@ function encodePongFrame() {
   return Buffer.from([0x8a, 0x00]);
 }
 
+function decodeClientFrames(buffer) {
+  const messages = [];
+  let offset = 0;
+
+  while (offset + 2 <= buffer.length) {
+    const firstByte = buffer[offset];
+    const secondByte = buffer[offset + 1];
+    const opcode = firstByte & 0x0f;
+    const masked = (secondByte & 0x80) !== 0;
+    let payloadLen = secondByte & 0x7f;
+    let headerLen = 2;
+
+    if (payloadLen === 126) {
+      if (offset + 4 > buffer.length) break;
+      payloadLen = buffer.readUInt16BE(offset + 2);
+      headerLen = 4;
+    } else if (payloadLen === 127) {
+      if (offset + 10 > buffer.length) break;
+      payloadLen = Number(buffer.readBigUInt64BE(offset + 2));
+      headerLen = 10;
+    }
+
+    const maskLen = masked ? 4 : 0;
+    const totalLen = headerLen + maskLen + payloadLen;
+    if (offset + totalLen > buffer.length) break;
+
+    let payload = buffer.subarray(offset + headerLen + maskLen, offset + totalLen);
+    if (masked) {
+      const mask = buffer.subarray(offset + headerLen, offset + headerLen + 4);
+      const unmasked = Buffer.alloc(payloadLen);
+      for (let i = 0; i < payloadLen; i += 1) {
+        unmasked[i] = payload[i] ^ mask[i % 4];
+      }
+      payload = unmasked;
+    }
+
+    messages.push({ opcode, payload });
+    offset += totalLen;
+  }
+
+  return { messages, remaining: buffer.subarray(offset) };
+}
+
+async function handleExecUpgrade(fastify, req, socket, auth) {
+  const urlObj = new URL(req.url, 'http://localhost');
+  const hostId = urlObj.searchParams.get('hostId') || '';
+  const containerId = urlObj.searchParams.get('containerId') || '';
+  const shell = urlObj.searchParams.get('shell') === 'bash' ? '/bin/bash' : '/bin/sh';
+  const user = urlObj.searchParams.get('user') || 'root';
+
+  if (!hostId || !containerId) {
+    socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const hostRecord = await fastify.hostService.hostRepository.findById(hostId);
+  if (!hostRecord || (hostRecord.protocol !== 'unix' && hostRecord.protocol !== 'tcp')) {
+    socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const key = req.headers['sec-websocket-key'];
+  if (!key) {
+    socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const execBody = {
+    AttachStdin: true,
+    AttachStdout: true,
+    AttachStderr: true,
+    Tty: true,
+    Cmd: [shell]
+  };
+  if (user && user !== 'default') {
+    execBody.User = String(user);
+  }
+
+  let execId;
+  try {
+    const createRes = await dockerRequest(hostRecord, {
+      method: 'POST',
+      path: `/containers/${encodeURIComponent(containerId)}/exec`,
+      body: execBody,
+      timeoutMs: 5000
+    });
+    execId = JSON.parse(createRes.body)?.Id;
+  } catch {
+    socket.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  if (!execId) {
+    socket.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const accept = crypto.createHash('sha1').update(`${key}${WS_GUID}`).digest('base64');
+  socket.write(
+    [
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+      '',
+      ''
+    ].join('\r\n')
+  );
+
+  const endpoint = `${hostRecord.protocol}://${hostRecord.host}${hostRecord.port ? `:${hostRecord.port}` : ''}`;
+  fastify.dockerLogService?.writeAction({
+    level: 'info',
+    action: 'CONTAINER_CONSOLE_OPEN',
+    user: auth.user.email,
+    hostName: hostRecord.name,
+    endpoint,
+    containerId,
+    message: `Sesión interactiva abierta (${shell}, user=${user})`
+  });
+
+  const dockerSocket =
+    hostRecord.protocol === 'unix'
+      ? net.createConnection({ path: hostRecord.host })
+      : net.createConnection({ host: hostRecord.host, port: hostRecord.port || 2375 });
+
+  let dockerHeadersParsed = false;
+  let dockerHeaderBuf = Buffer.alloc(0);
+  let wsPendingBuf = Buffer.alloc(0);
+
+  dockerSocket.on('connect', () => {
+    const startPayload = JSON.stringify({ Detach: false, Tty: true });
+    dockerSocket.write(
+      [
+        `POST /exec/${encodeURIComponent(execId)}/start HTTP/1.1`,
+        'Host: localhost',
+        'Connection: Upgrade',
+        'Upgrade: tcp',
+        'Content-Type: application/json',
+        `Content-Length: ${Buffer.byteLength(startPayload)}`,
+        '',
+        startPayload
+      ].join('\r\n')
+    );
+  });
+
+  dockerSocket.on('data', (chunk) => {
+    if (!dockerHeadersParsed) {
+      dockerHeaderBuf = Buffer.concat([dockerHeaderBuf, chunk]);
+      const sepIdx = dockerHeaderBuf.indexOf('\r\n\r\n');
+      if (sepIdx === -1) return;
+      dockerHeadersParsed = true;
+      const initialData = dockerHeaderBuf.subarray(sepIdx + 4);
+      dockerHeaderBuf = Buffer.alloc(0);
+      if (initialData.length > 0 && socket.writable) {
+        socket.write(encodeTextFrame(initialData.toString('utf8')));
+      }
+      return;
+    }
+
+    if (socket.writable) {
+      socket.write(encodeTextFrame(chunk.toString('utf8')));
+    }
+  });
+
+  socket.on('data', (chunk) => {
+    wsPendingBuf = Buffer.concat([wsPendingBuf, chunk]);
+    const { messages, remaining } = decodeClientFrames(wsPendingBuf);
+    wsPendingBuf = remaining;
+
+    for (const msg of messages) {
+      if (msg.opcode === 0x08) {
+        dockerSocket.destroy();
+        socket.end();
+        return;
+      }
+      if (msg.opcode === 0x09) {
+        if (socket.writable) socket.write(encodePongFrame());
+        continue;
+      }
+      if ((msg.opcode === 0x01 || msg.opcode === 0x02) && dockerSocket.writable) {
+        dockerSocket.write(msg.payload);
+      }
+    }
+  });
+
+  const cleanup = () => {
+    if (!dockerSocket.destroyed) dockerSocket.destroy();
+    if (!socket.destroyed) socket.destroy();
+  };
+
+  dockerSocket.on('close', cleanup);
+  dockerSocket.on('error', cleanup);
+  socket.on('close', cleanup);
+  socket.on('error', cleanup);
+}
+
 export async function websocketPlugin(fastify) {
   const clients = new Set();
 
@@ -77,7 +280,7 @@ export async function websocketPlugin(fastify) {
 
   fastify.server.on('upgrade', async (req, socket) => {
     const pathname = (req.url || '').split('?')[0];
-    if (pathname !== '/api/ws/hosts') {
+    if (pathname !== '/api/ws/hosts' && pathname !== '/api/ws/exec') {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
@@ -90,6 +293,11 @@ export async function websocketPlugin(fastify) {
     if (!auth || auth.user.role !== 'admin') {
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
       socket.destroy();
+      return;
+    }
+
+    if (pathname === '/api/ws/exec') {
+      await handleExecUpgrade(fastify, req, socket, auth);
       return;
     }
 
