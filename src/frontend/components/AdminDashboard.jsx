@@ -16,7 +16,9 @@ import {
   LogoutIcon,
   MenuIcon,
   CloseIcon,
-  HelpCircleIcon
+  HelpCircleIcon,
+  SettingsIcon,
+  RefreshIcon
 } from './Icons.jsx';
 
 function FieldLabel({ label, required = false, help }) {
@@ -58,6 +60,10 @@ export function AdminDashboard({ user }) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState('hosts');
   const [hosts, setHosts] = useState([]);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [jobs, setJobs] = useState([]);
+  const [jobIntervals, setJobIntervals] = useState({});
+  const [runningJobId, setRunningJobId] = useState('');
   const [containers, setContainers] = useState([]);
   const [users, setUsers] = useState([]);
   const [stats, setStats] = useState({ total: 0, running: 0, stopped: 0, nodeVersion: '' });
@@ -100,16 +106,28 @@ export function AdminDashboard({ user }) {
     setLoading(true);
     setError('');
     try {
-      const [hostsRes, listRes, statsRes, usersRes] = await Promise.all([
+      const [hostsRes, listRes, statsRes, usersRes, jobsRes] = await Promise.all([
         api.getHosts(),
         api.getContainers({ status: statusFilter, search }),
         api.getStats(),
-        api.getUsers()
+        api.getUsers(),
+        api.getJobs()
       ]);
       setHosts(hostsRes.data || []);
       setContainers(listRes.data || []);
       setStats(statsRes.data || { total: 0, running: 0, stopped: 0, nodeVersion: '' });
       setUsers(usersRes.data || []);
+      const fetchedJobs = jobsRes.data || [];
+      setJobs(fetchedJobs);
+      setJobIntervals((prev) => {
+        const next = { ...prev };
+        for (const job of fetchedJobs) {
+          if (next[job.id] === undefined) {
+            next[job.id] = String(job.intervalSeconds);
+          }
+        }
+        return next;
+      });
     } catch (err) {
       setError(err.message || 'Error');
     } finally {
@@ -120,6 +138,58 @@ export function AdminDashboard({ user }) {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    let ws;
+    let reconnectTimer;
+    let disposed = false;
+
+    function connectWs() {
+      if (disposed) return;
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${protocol}//${window.location.host}/api/ws/hosts`);
+
+      ws.onopen = () => {
+        if (disposed) {
+          ws.close();
+          return;
+        }
+        setWsConnected(true);
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'hosts:update') {
+            if (Array.isArray(msg.hosts)) setHosts(msg.hosts);
+            if (Array.isArray(msg.jobs)) setJobs(msg.jobs);
+          }
+        } catch {
+          // Ignore malformed WS frames
+        }
+      };
+
+      ws.onclose = () => {
+        if (disposed) return;
+        setWsConnected(false);
+        reconnectTimer = window.setTimeout(connectWs, 3000);
+      };
+
+      ws.onerror = () => {
+        ws?.close();
+      };
+    }
+
+    connectWs();
+
+    return () => {
+      disposed = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      }
+    };
+  }, []);
 
   async function handleCreateHost(e) {
     e.preventDefault();
@@ -230,6 +300,41 @@ export function AdminDashboard({ user }) {
     }
   }
 
+  async function handleToggleJob(job) {
+    try {
+      await api.updateJob(job.id, { enabled: !job.enabled });
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleSaveJobInterval(jobId) {
+    try {
+      const seconds = Number(jobIntervals[jobId]);
+      if (!Number.isInteger(seconds) || seconds < 5) {
+        setError('El intervalo debe ser un número entero mayor o igual a 5 segundos.');
+        return;
+      }
+      await api.updateJob(jobId, { intervalSeconds: seconds });
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleRunJobNow(jobId) {
+    setRunningJobId(jobId);
+    try {
+      await api.runJobNow(jobId);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRunningJobId('');
+    }
+  }
+
   async function handleLogout() {
     try {
       await api.logout();
@@ -331,6 +436,26 @@ export function AdminDashboard({ user }) {
             </span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('settings');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${activeTab === 'settings'
+              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+              }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <SettingsIcon className="w-4 h-4" />
+              {t('nav.settings')}
+            </span>
+            <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
+              {jobs.filter((j) => j.enabled).length}
+            </span>
+          </button>
+
           <div className="pt-3 mt-3 border-t border-yellow-100 dark:border-slate-800 space-y-1">
             <div className="px-3.5 py-1.5 text-slate-500 dark:text-slate-400 text-xs">
               Fastify v5 · ESM
@@ -366,14 +491,18 @@ export function AdminDashboard({ user }) {
       ? t('hosts.title')
       : activeTab === 'containers'
         ? t('containers.title')
-        : t('users.title');
+        : activeTab === 'users'
+          ? t('users.title')
+          : t('settings.title');
 
   const headerSubtitle =
     activeTab === 'hosts'
       ? t('hosts.subtitle')
       : activeTab === 'containers'
         ? t('containers.subtitle')
-        : t('users.subtitle');
+        : activeTab === 'users'
+          ? t('users.subtitle')
+          : t('settings.subtitle');
 
   return (
     <div className="min-h-screen flex bg-yellow-50/40 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
@@ -418,6 +547,19 @@ export function AdminDashboard({ user }) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <span
+              title={wsConnected ? 'WebSocket Live' : 'WebSocket Offline'}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${wsConnected
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${wsConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                  }`}
+              />
+              WS
+            </span>
             <ThemeToggle />
             <LanguageSwitcher />
             {activeTab === 'hosts' ? (
@@ -440,7 +582,7 @@ export function AdminDashboard({ user }) {
                 <span>{t('containers.newShort').replace('+ ', '')}</span>
                 <span className="hidden sm:inline">{t('containers.newLong')}</span>
               </button>
-            ) : (
+            ) : activeTab === 'users' ? (
               <button
                 type="button"
                 onClick={() => setShowCreateUserModal(true)}
@@ -450,7 +592,7 @@ export function AdminDashboard({ user }) {
                 <span>{t('users.newShort').replace('+ ', '')}</span>
                 <span className="hidden sm:inline">{t('users.newLong')}</span>
               </button>
-            )}
+            ) : null}
           </div>
         </header>
 
@@ -535,22 +677,35 @@ export function AdminDashboard({ user }) {
                   </button>
                 </section>
               ) : (
-                <>
-                  <section className="space-y-3 md:hidden">
-                    {hosts.map((h) => (
-                      <div
-                        key={h.id}
-                        className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs space-y-3"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="font-bold text-slate-900 dark:text-white truncate">
-                              {h.name}
-                            </h3>
-                            <p className="font-mono text-xs text-slate-500 dark:text-slate-400 truncate">
-                              {h.protocol}://{h.host}
-                              {h.port ? `:${h.port}` : ''}
-                            </p>
+                <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {hosts.map((h) => (
+                    <div
+                      key={h.id}
+                      className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:border-yellow-400 dark:hover:border-yellow-500/50 transition flex flex-col justify-between overflow-hidden"
+                    >
+                      {/* Card Top */}
+                      <div className="p-5 space-y-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${h.status === 'connected'
+                                ? 'bg-yellow-400 text-slate-900'
+                                : 'bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400'
+                                }`}
+                            >
+                              <ServerIcon className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="font-bold text-slate-900 dark:text-white truncate">
+                                {h.name}
+                              </h3>
+                              <p className="text-xs capitalize text-slate-500 dark:text-slate-400">
+                                {h.environment}
+                                {h.metrics?.dockerVersion
+                                  ? ` · Docker ${h.metrics.dockerVersion}`
+                                  : ''}
+                              </p>
+                            </div>
                           </div>
                           <span
                             className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${h.status === 'connected'
@@ -558,137 +713,152 @@ export function AdminDashboard({ user }) {
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                               }`}
                           >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${h.status === 'connected' ? 'bg-slate-900' : 'bg-slate-400'
+                                }`}
+                            />
                             {h.status === 'connected'
                               ? t('hosts.statusConnected')
                               : t('hosts.statusDisconnected')}
                           </span>
                         </div>
 
-                        <div className="text-xs bg-yellow-50/60 dark:bg-slate-800 rounded-xl p-2.5 flex justify-between">
-                          <span className="text-slate-500 dark:text-slate-400">
-                            {t('common.environment')}
+                        {/* Host Endpoint */}
+                        <div className="rounded-xl bg-yellow-50/70 dark:bg-slate-800/80 border border-yellow-100 dark:border-slate-700/70 px-3 py-2">
+                          <p className="font-mono text-xs text-slate-700 dark:text-slate-300 truncate">
+                            {h.protocol}://{h.host}
+                            {h.port ? `:${h.port}` : ''}
+                          </p>
+                          {h.metrics?.os && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              {h.metrics.os}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Resource Tiles */}
+                        {h.metrics ? (
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-2 gap-2.5">
+                              <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3 border border-slate-100 dark:border-slate-700/60">
+                                <span className="text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 block">
+                                  CPU
+                                </span>
+                                <span className="text-lg font-black text-slate-900 dark:text-white">
+                                  {h.metrics.cpus}
+                                </span>
+                              </div>
+                              <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3 border border-slate-100 dark:border-slate-700/60">
+                                <span className="text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 block">
+                                  RAM
+                                </span>
+                                <span className="text-lg font-black text-slate-900 dark:text-white">
+                                  {h.metrics.memTotal}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3 border border-slate-100 dark:border-slate-700/60">
+                              <div className="flex items-center justify-between mb-2">
+                                <span className="text-[11px] font-semibold uppercase text-slate-500 dark:text-slate-400 inline-flex items-center gap-1.5">
+                                  <CubeIcon className="w-3.5 h-3.5 text-yellow-500" />
+                                  {t('hosts.colContainers')}
+                                </span>
+                                <span className="text-sm font-black text-slate-900 dark:text-white">
+                                  {h.metrics.containersTotal}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2 text-xs">
+                                <div className="rounded-lg bg-yellow-100 dark:bg-yellow-400/20 px-2.5 py-1.5 font-bold text-slate-900 dark:text-yellow-300 flex items-center justify-between">
+                                  <span>{t('hosts.runningLabel')}</span>
+                                  <span>{h.metrics.containersRunning}</span>
+                                </div>
+                                <div className="rounded-lg bg-slate-200/70 dark:bg-slate-700 px-2.5 py-1.5 font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                                  <span>{t('hosts.stoppedLabel')}</span>
+                                  <span>{h.metrics.containersStopped}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center text-xs text-slate-400">
+                            {t('hosts.notConnectedHint')}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Card Footer: Health + Actions */}
+                      <div className="px-5 py-3 bg-yellow-50/50 dark:bg-slate-800/40 border-t border-yellow-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex flex-col">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                h.status === 'connected'
+                                  ? 'bg-emerald-500 animate-pulse'
+                                  : 'bg-red-500'
+                              }`}
+                            />
+                            <span className="text-slate-500 dark:text-slate-400">
+                              {t('hosts.healthLabel')}:
+                            </span>
+                            <span
+                              className={
+                                h.status === 'connected'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-red-600 dark:text-red-400'
+                              }
+                            >
+                              {h.status === 'connected'
+                                ? t('hosts.healthy')
+                                : t('hosts.unhealthy')}
+                            </span>
                           </span>
-                          <span className="capitalize font-semibold text-slate-800 dark:text-slate-200">
-                            {h.environment}
+                          <span
+                            className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                            title={t('hosts.lastCheck')}
+                          >
+                            {h.lastCheckedAt
+                              ? new Date(h.lastCheckedAt).toLocaleTimeString()
+                              : t('hosts.neverChecked')}
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
                           {h.status === 'connected' ? (
                             <button
                               type="button"
                               onClick={() => handleHostConnection(h.id, 'disconnect')}
-                              className="py-2 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              title={t('hosts.disconnect')}
+                              aria-label={t('hosts.disconnect')}
+                              className="w-9 h-9 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 inline-flex items-center justify-center transition cursor-pointer"
                             >
-                              <UnlinkIcon className="w-3.5 h-3.5" />
-                              {t('hosts.disconnect')}
+                              <UnlinkIcon className="w-4 h-4" />
                             </button>
                           ) : (
                             <button
                               type="button"
                               onClick={() => handleHostConnection(h.id, 'connect')}
-                              className="py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                              title={t('hosts.connect')}
+                              aria-label={t('hosts.connect')}
+                              className="w-9 h-9 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 inline-flex items-center justify-center transition cursor-pointer"
                             >
-                              <LinkIcon className="w-3.5 h-3.5" />
-                              {t('hosts.connect')}
+                              <LinkIcon className="w-4 h-4" />
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => setDeleteHostTarget(h)}
-                            className="py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            title={t('common.delete')}
+                            aria-label={t('common.delete')}
+                            className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 inline-flex items-center justify-center transition cursor-pointer"
                           >
-                            <TrashIcon className="w-3.5 h-3.5" />
-                            {t('common.delete')}
+                            <TrashIcon className="w-4 h-4" />
                           </button>
                         </div>
                       </div>
-                    ))}
-                  </section>
-
-                  <section className="hidden md:block bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-200 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
-                            <th className="px-5 py-3.5">{t('hosts.colMachine')}</th>
-                            <th className="px-5 py-3.5">{t('hosts.colHost')}</th>
-                            <th className="px-5 py-3.5">{t('common.environment')}</th>
-                            <th className="px-5 py-3.5">{t('common.status')}</th>
-                            <th className="px-5 py-3.5 text-right">{t('common.actions')}</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 text-sm">
-                          {hosts.map((h) => (
-                            <tr
-                              key={h.id}
-                              className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/50 transition"
-                            >
-                              <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
-                                <span className="inline-flex items-center gap-2">
-                                  <ServerIcon className="w-4 h-4 text-yellow-500" />
-                                  {h.name}
-                                </span>
-                              </td>
-                              <td className="px-5 py-3.5 font-mono text-xs text-slate-600 dark:text-slate-300">
-                                {h.protocol}://{h.host}
-                                {h.port ? `:${h.port}` : ''}
-                              </td>
-                              <td className="px-5 py-3.5 text-xs capitalize text-slate-700 dark:text-slate-300">
-                                {h.environment}
-                              </td>
-                              <td className="px-5 py-3.5">
-                                <span
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${h.status === 'connected'
-                                    ? 'bg-yellow-400 text-slate-900'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                                    }`}
-                                >
-                                  <span
-                                    className={`w-1.5 h-1.5 rounded-full ${h.status === 'connected' ? 'bg-slate-900' : 'bg-slate-400'
-                                      }`}
-                                  />
-                                  {h.status === 'connected'
-                                    ? t('hosts.statusConnected')
-                                    : t('hosts.statusDisconnected')}
-                                </span>
-                              </td>
-                              <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
-                                {h.status === 'connected' ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleHostConnection(h.id, 'disconnect')}
-                                    className="px-3 py-1.5 rounded-lg bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                                  >
-                                    <UnlinkIcon className="w-3.5 h-3.5" />
-                                    {t('hosts.disconnect')}
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleHostConnection(h.id, 'connect')}
-                                    className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                                  >
-                                    <LinkIcon className="w-3.5 h-3.5" />
-                                    {t('hosts.connect')}
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setDeleteHostTarget(h)}
-                                  className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  <TrashIcon className="w-3.5 h-3.5" />
-                                  {t('common.delete')}
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
                     </div>
-                  </section>
-                </>
+                  ))}
+                </section>
               )}
             </>
           ) : activeTab === 'containers' ? (
@@ -954,7 +1124,7 @@ export function AdminDashboard({ user }) {
                 </div>
               </section>
             </>
-          ) : (
+          ) : activeTab === 'users' ? (
             <>
               <section className="space-y-3 md:hidden">
                 {users.map((u) => (
@@ -1043,6 +1213,107 @@ export function AdminDashboard({ user }) {
                 </div>
               </section>
             </>
+          ) : (
+            <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {jobs.map((job) => (
+                <div
+                  key={job.id}
+                  className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${job.enabled
+                          ? 'bg-yellow-400 text-slate-900'
+                          : 'bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400'
+                          }`}
+                      >
+                        <SettingsIcon className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-slate-900 dark:text-white">{job.name}</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          {job.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleJob(job)}
+                      className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${job.enabled
+                        ? 'bg-yellow-400 text-slate-900'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                    >
+                      {job.enabled ? t('settings.active') : t('settings.inactive')}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                    <div className="sm:col-span-7">
+                      <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                        {t('settings.intervalLabel')}
+                      </label>
+                      <input
+                        type="number"
+                        min={5}
+                        max={86400}
+                        value={jobIntervals[job.id] ?? String(job.intervalSeconds)}
+                        onChange={(e) =>
+                          setJobIntervals((prev) => ({ ...prev, [job.id]: e.target.value }))
+                        }
+                        className={inputClass}
+                      />
+                    </div>
+                    <div className="sm:col-span-5 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveJobInterval(job.id)}
+                        className="flex-1 py-3 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                      >
+                        {t('settings.saveInterval')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={runningJobId === job.id}
+                        onClick={() => handleRunJobNow(job.id)}
+                        title={t('settings.runNow')}
+                        aria-label={t('settings.runNow')}
+                        className="px-3.5 py-3 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <RefreshIcon
+                          className={`w-4 h-4 ${runningJobId === job.id ? 'animate-spin' : ''}`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-yellow-50/70 dark:bg-slate-800/80 border border-yellow-100 dark:border-slate-700/70 p-3 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {t('settings.lastRun')}
+                      </span>
+                      <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                        {job.lastRunAt
+                          ? new Date(job.lastRunAt).toLocaleString()
+                          : t('settings.never')}
+                      </span>
+                    </div>
+                    {job.lastMessage && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {t('settings.lastResult')}
+                        </span>
+                        <span className="font-semibold text-slate-800 dark:text-yellow-300">
+                          {job.lastMessage}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </section>
           )}
         </div>
       </main>

@@ -10,6 +10,7 @@ services:
       PORT: 4001
       CORS_ORIGINS: http://localhost:4001,http://127.0.0.1:4001
       DB_PATH: /app/config/db/otter-dock.sqlite
+      LOG_DIR: /app/config/log
       SESSION_SECRET: ${SESSION_SECRET:-}
     ports:
       - "4001:4001"
@@ -18,5 +19,6 @@ services:
       - ./index.html:/app/index.html
       - ./vite.config.js:/app/vite.config.js
       - ./config/db:/app/config/db
+      - ./config/log:/app/config/log
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped

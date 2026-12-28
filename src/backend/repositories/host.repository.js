@@ -11,7 +11,7 @@ export class HostRepository extends BaseRepository {
   async findAll() {
     return this.db
       .prepare(
-        `SELECT id, name, host, protocol, port, environment, status, created_at AS createdAt
+        `SELECT id, name, host, protocol, port, environment, status, last_checked_at AS lastCheckedAt, created_at AS createdAt
          FROM docker_hosts
          ORDER BY created_at DESC`
       )
@@ -21,7 +21,7 @@ export class HostRepository extends BaseRepository {
   async findById(id) {
     const row = this.db
       .prepare(
-        `SELECT id, name, host, protocol, port, environment, status, created_at AS createdAt
+        `SELECT id, name, host, protocol, port, environment, status, last_checked_at AS lastCheckedAt, created_at AS createdAt
          FROM docker_hosts
          WHERE id = ?`
       )
@@ -53,9 +53,10 @@ export class HostRepository extends BaseRepository {
   }
 
   async updateStatus(id, status) {
+    const checkedAt = new Date().toISOString();
     const result = this.db
-      .prepare('UPDATE docker_hosts SET status = ? WHERE id = ?')
-      .run(status, id);
+      .prepare('UPDATE docker_hosts SET status = ?, last_checked_at = ? WHERE id = ?')
+      .run(status, checkedAt, id);
     if (result.changes === 0) return null;
     return this.findById(id);
   }

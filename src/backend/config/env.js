@@ -27,6 +27,7 @@ export const config = {
   sessionSecret: resolveSecret('SESSION_SECRET'),
   sessionTtlMs: Number(process.env.SESSION_TTL_MS || 1000 * 60 * 60 * 2), // 2 hours
   dbPath: process.env.DB_PATH || './config/db/otter-dock.sqlite',
+  logDir: process.env.LOG_DIR || './config/log',
   adminEmail: process.env.ADMIN_EMAIL || 'admin@otterdock.local',
   adminPassword: process.env.ADMIN_PASSWORD || ''
 };

@@ -85,5 +85,15 @@ export const api = {
   deleteHost: (id) =>
     request(`/api/hosts/${encodeURIComponent(id)}`, {
       method: 'DELETE'
+    }),
+  getJobs: () => request('/api/jobs'),
+  updateJob: (id, payload) =>
+    request(`/api/jobs/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  runJobNow: (id) =>
+    request(`/api/jobs/${encodeURIComponent(id)}/run`, {
+      method: 'POST'
     })
 };

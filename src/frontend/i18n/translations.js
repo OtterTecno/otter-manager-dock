@@ -35,6 +35,7 @@ export const translations = {
       hosts: 'Hosts Docker',
       containers: 'Contenedores',
       users: 'Usuarios (SQLite)',
+      settings: 'Configuración',
       openMenu: 'Abrir menú',
       closeMenu: 'Cerrar menú'
     },
@@ -56,6 +57,16 @@ export const translations = {
         'Al iniciar no se realiza ninguna conexión automática. Agrega uno o varios hosts Docker (IP, dominio o socket) para administrarlos.',
       colMachine: 'Máquina / Nombre',
       colHost: 'Host',
+      colResources: 'Recursos (CPU / RAM)',
+      colContainers: 'Contenedores',
+      runningLabel: 'activos',
+      stoppedLabel: 'parados',
+      notConnectedHint: 'Sin conectar',
+      healthLabel: 'Health',
+      healthy: 'Online',
+      unhealthy: 'Offline',
+      lastCheck: 'Última verificación',
+      neverChecked: 'Sin verificar',
       modalTitle: 'Agregar Host Docker',
       modalSubtitle: 'Registra una máquina o servidor Docker para administrarlo desde el panel',
       fieldName: 'Nombre de la máquina',
@@ -116,6 +127,19 @@ export const translations = {
       deleteTitle: 'Eliminar Usuario',
       deleteConfirm: '¿Seguro que deseas eliminar a',
       deleteSessionsNote: 'Se cerrarán sus sesiones activas.'
+    },
+    settings: {
+      title: 'Configuración y Procesos Batch',
+      subtitle: 'Administra tareas programadas que se ejecutan automáticamente cada N segundos',
+      active: 'Activo',
+      inactive: 'Inactivo',
+      intervalLabel: 'Ejecutar cada (segundos)',
+      lastRun: 'Última ejecución',
+      never: 'Nunca',
+      lastResult: 'Resultado',
+      runNow: 'Ejecutar ahora',
+      running: 'Ejecutando...',
+      saveInterval: 'Guardar'
     }
   },
   en: {
@@ -154,6 +178,7 @@ export const translations = {
       hosts: 'Docker Hosts',
       containers: 'Containers',
       users: 'Users (SQLite)',
+      settings: 'Settings',
       openMenu: 'Open menu',
       closeMenu: 'Close menu'
     },
@@ -175,6 +200,16 @@ export const translations = {
         'No automatic connection is made on startup. Add one or more Docker hosts (IP, domain, or socket) to manage them.',
       colMachine: 'Machine / Name',
       colHost: 'Host',
+      colResources: 'Resources (CPU / RAM)',
+      colContainers: 'Containers',
+      runningLabel: 'running',
+      stoppedLabel: 'stopped',
+      notConnectedHint: 'Not connected',
+      healthLabel: 'Health',
+      healthy: 'Online',
+      unhealthy: 'Offline',
+      lastCheck: 'Last check',
+      neverChecked: 'Never checked',
       modalTitle: 'Add Docker Host',
       modalSubtitle: 'Register a Docker machine or server to manage from the panel',
       fieldName: 'Machine name',
@@ -235,6 +270,19 @@ export const translations = {
       deleteTitle: 'Delete User',
       deleteConfirm: 'Are you sure you want to delete',
       deleteSessionsNote: 'Their active sessions will be closed.'
+    },
+    settings: {
+      title: 'Settings & Batch Jobs',
+      subtitle: 'Manage scheduled background jobs that run automatically every N seconds',
+      active: 'Active',
+      inactive: 'Inactive',
+      intervalLabel: 'Run every (seconds)',
+      lastRun: 'Last run',
+      never: 'Never',
+      lastResult: 'Result',
+      runNow: 'Run now',
+      running: 'Running...',
+      saveInterval: 'Save'
     }
   }
 };

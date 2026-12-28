@@ -10,6 +10,7 @@ services:
       PORT: 4001
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4001}
       DB_PATH: /app/config/db/otter-dock.sqlite
+      LOG_DIR: /app/config/log
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@otterdock.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required in production}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required in production}
@@ -17,8 +18,10 @@ services:
       - "4001:4001"
     volumes:
       - otter_data:/app/config/db
+      - otter_logs:/app/config/log
       - /var/run/docker.sock:/var/run/docker.sock
     restart: always
 
 volumes:
   otter_data:
+  otter_logs:

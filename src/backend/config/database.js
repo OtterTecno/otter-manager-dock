@@ -44,9 +44,34 @@ export function createDatabase(dbPath) {
       port INTEGER,
       environment TEXT NOT NULL CHECK (environment IN ('local', 'staging', 'production')),
       status TEXT NOT NULL DEFAULT 'disconnected' CHECK (status IN ('disconnected', 'connected')),
+      last_checked_at TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS scheduled_jobs (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 0,
+      interval_seconds INTEGER NOT NULL DEFAULT 30,
+      last_run_at TEXT,
+      last_status TEXT NOT NULL DEFAULT 'idle',
+      last_message TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
+
+  // Safe migration for existing SQLite databases created before last_checked_at
+  const hostCols = db.prepare('PRAGMA table_info(docker_hosts)').all();
+  if (!hostCols.some((c) => c.name === 'last_checked_at')) {
+    db.exec('ALTER TABLE docker_hosts ADD COLUMN last_checked_at TEXT;');
+  }
 
   return db;
 }

@@ -8,15 +8,21 @@ export function createHostController(hostService) {
 
     async create(request, reply) {
       const host = await hostService.createHost(request.body);
+      request.server.wsHub?.broadcastHostsState();
       return reply.code(201).send({ data: host });
     },
 
     async connection(request, reply) {
-      const updated = await hostService.toggleConnection(request.params.id, request.body.action);
-      if (!updated) {
-        return reply.code(404).send({ error: 'Host no encontrado' });
+      try {
+        const updated = await hostService.toggleConnection(request.params.id, request.body.action);
+        if (!updated) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        request.server.wsHub?.broadcastHostsState();
+        return reply.code(200).send({ data: updated });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
       }
-      return reply.code(200).send({ data: updated });
     },
 
     async remove(request, reply) {
@@ -24,6 +30,7 @@ export function createHostController(hostService) {
       if (!deleted) {
         return reply.code(404).send({ error: 'Host no encontrado' });
       }
+      request.server.wsHub?.broadcastHostsState();
       return reply.code(200).send({ ok: true });
     }
   };
