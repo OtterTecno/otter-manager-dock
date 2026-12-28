@@ -1,0 +1,23 @@
+services:
+  app:
+    build:
+      context: .
+      target: prod
+    container_name: otter-manager-dock-prod
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4001
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4001}
+      DB_PATH: /app/config/db/otter-dock.sqlite
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@otterdock.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required in production}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required in production}
+    ports:
+      - "4001:4001"
+    volumes:
+      - otter_data:/app/config/db
+    restart: always
+
+volumes:
+  otter_data:

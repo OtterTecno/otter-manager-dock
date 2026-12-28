@@ -1,0 +1,106 @@
+// ESM
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Fastify from 'fastify';
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import { config } from './config/env.js';
+import { createDatabase } from './config/database.js';
+import { ContainerRepository } from './repositories/container.repository.js';
+import { UserRepository } from './repositories/user.repository.js';
+import { HostRepository } from './repositories/host.repository.js';
+import { ContainerService } from './services/container.service.js';
+import { AuthService } from './services/auth.service.js';
+import { UserService } from './services/user.service.js';
+import { HostService } from './services/host.service.js';
+import { securityPlugin } from './plugins/security.plugin.js';
+import { authRoutes } from './routes/auth.routes.js';
+import { containerRoutes } from './routes/container.routes.js';
+import { userRoutes } from './routes/user.routes.js';
+import { hostRoutes } from './routes/host.routes.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const distDir = path.resolve(__dirname, '../../dist');
+
+export async function buildApp() {
+  const fastify = Fastify({
+    logger: {
+      level: config.isProd ? 'info' : 'debug',
+      redact: ['req.headers.cookie', 'req.headers.authorization', 'req.body.password']
+    }
+  });
+
+  await fastify.register(cors, {
+    origin: config.corsOrigins,
+    credentials: true,
+    methods: ['GET', 'POST', 'DELETE']
+  });
+
+  await fastify.register(cookie, {
+    secret: config.sessionSecret
+  });
+
+  await fastify.register(rateLimit, {
+    max: 120,
+    timeWindow: '1 minute'
+  });
+
+  // SQLite database & Repository Pattern wiring
+  const db = createDatabase(config.dbPath);
+  const containerRepository = new ContainerRepository();
+  const hostRepository = new HostRepository(db);
+  const userRepository = new UserRepository({
+    db,
+    adminEmail: config.adminEmail,
+    adminPassword: config.adminPassword,
+    isProd: config.isProd
+  });
+
+  fastify.decorate('containerService', new ContainerService(containerRepository));
+  fastify.decorate('authService', new AuthService(userRepository, config.sessionTtlMs));
+  fastify.decorate('userService', new UserService(userRepository));
+  fastify.decorate('hostService', new HostService(hostRepository));
+
+  fastify.addHook('onClose', async () => {
+    db.close();
+  });
+
+  await fastify.register(securityPlugin);
+
+  // Backend API under /api
+  fastify.get('/api/health', async () => ({
+    status: 'ok',
+    service: 'otter-manager-dock',
+    fastify: '5.x',
+    node: process.version
+  }));
+
+  await fastify.register(authRoutes, { prefix: '/api/auth' });
+  await fastify.register(hostRoutes, { prefix: '/api/hosts' });
+  await fastify.register(containerRoutes, { prefix: '/api/containers' });
+  await fastify.register(userRoutes, { prefix: '/api/users' });
+
+  // Serve compiled Frontend (Tailwind Admin) on the same server & port 4001
+  if (fs.existsSync(distDir)) {
+    await fastify.register(fastifyStatic, {
+      root: distDir,
+      prefix: '/'
+    });
+  }
+
+  fastify.setNotFoundHandler((request, reply) => {
+    if (request.url.startsWith('/api')) {
+      return reply.code(404).send({ error: 'API route not found' });
+    }
+    if (fs.existsSync(path.join(distDir, 'index.html'))) {
+      return reply.sendFile('index.html');
+    }
+    return reply.code(404).send({ error: 'Frontend build not found. Run npm run build.' });
+  });
+
+  return fastify;
+}

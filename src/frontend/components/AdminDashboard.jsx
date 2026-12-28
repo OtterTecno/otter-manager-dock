@@ -1,0 +1,1284 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import { api, clearCsrfToken } from '../api.js';
+import { useI18n, LanguageSwitcher } from '../i18n/I18nContext.jsx';
+
+function FieldLabel({ label, required = false, help }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="mb-1.5">
+      <div className="flex items-center gap-1.5">
+        <label className="text-sm font-bold text-slate-700">
+          {label}
+          {required && <span className="text-red-500 ml-0.5">*</span>}
+        </label>
+        {help && (
+          <button
+            type="button"
+            onClick={() => setOpen((prev) => !prev)}
+            aria-expanded={open}
+            aria-label={label}
+            title={help}
+            className={`w-4 h-4 rounded-full text-[11px] font-black inline-flex items-center justify-center border transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-yellow-400 ${open
+              ? 'bg-yellow-400 text-slate-900 border-yellow-500'
+              : 'bg-yellow-100 hover:bg-yellow-300 text-slate-700 border-yellow-300'
+              }`}
+          >
+            ?
+          </button>
+        )}
+      </div>
+      {help && open && (
+        <p className="mt-1.5 rounded-lg bg-yellow-50 border border-yellow-200 px-3 py-2 text-xs text-slate-700 leading-relaxed">
+          {help}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function AdminDashboard({ user }) {
+  const { t } = useI18n();
+  const [activeTab, setActiveTab] = useState('hosts');
+  const [hosts, setHosts] = useState([]);
+  const [containers, setContainers] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [stats, setStats] = useState({ total: 0, running: 0, stopped: 0, nodeVersion: '' });
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [showCreateHostModal, setShowCreateHostModal] = useState(false);
+  const [deleteHostTarget, setDeleteHostTarget] = useState(null);
+  const [newHostForm, setNewHostForm] = useState({
+    name: '',
+    host: '',
+    protocol: 'tcp',
+    port: '2375',
+    environment: 'local'
+  });
+
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [newForm, setNewForm] = useState({
+    name: '',
+    image: 'node:24-alpine',
+    ports: '8080:8080',
+    environment: 'local',
+    status: 'running'
+  });
+
+  const [showCreateUserModal, setShowCreateUserModal] = useState(false);
+  const [deleteUserTarget, setDeleteUserTarget] = useState(null);
+  const [newUserForm, setNewUserForm] = useState({
+    name: '',
+    email: '',
+    role: 'operator',
+    password: ''
+  });
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [hostsRes, listRes, statsRes, usersRes] = await Promise.all([
+        api.getHosts(),
+        api.getContainers({ status: statusFilter, search }),
+        api.getStats(),
+        api.getUsers()
+      ]);
+      setHosts(hostsRes.data || []);
+      setContainers(listRes.data || []);
+      setStats(statsRes.data || { total: 0, running: 0, stopped: 0, nodeVersion: '' });
+      setUsers(usersRes.data || []);
+    } catch (err) {
+      setError(err.message || 'Error');
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter, search]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  async function handleCreateHost(e) {
+    e.preventDefault();
+    try {
+      const parsedPort =
+        newHostForm.protocol === 'unix' || !newHostForm.port
+          ? null
+          : Number(newHostForm.port);
+      await api.createHost({
+        name: newHostForm.name,
+        host: newHostForm.host,
+        protocol: newHostForm.protocol,
+        port: parsedPort,
+        environment: newHostForm.environment
+      });
+      setShowCreateHostModal(false);
+      setNewHostForm({
+        name: '',
+        host: '',
+        protocol: 'tcp',
+        port: '2375',
+        environment: 'local'
+      });
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleHostConnection(id, action) {
+    try {
+      await api.hostConnection(id, action);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleConfirmDeleteHost() {
+    if (!deleteHostTarget) return;
+    try {
+      await api.deleteHost(deleteHostTarget.id);
+      setDeleteHostTarget(null);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleAction(id, action) {
+    try {
+      await api.containerAction(id, action);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleCreate(e) {
+    e.preventDefault();
+    try {
+      await api.createContainer(newForm);
+      setShowCreateModal(false);
+      setNewForm({
+        name: '',
+        image: 'node:24-alpine',
+        ports: '8080:8080',
+        environment: 'local',
+        status: 'running'
+      });
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    try {
+      await api.deleteContainer(deleteTarget.id);
+      setDeleteTarget(null);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleCreateUser(e) {
+    e.preventDefault();
+    try {
+      await api.createUser(newUserForm);
+      setShowCreateUserModal(false);
+      setNewUserForm({ name: '', email: '', role: 'operator', password: '' });
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleConfirmDeleteUser() {
+    if (!deleteUserTarget) return;
+    try {
+      await api.deleteUser(deleteUserTarget.id);
+      setDeleteUserTarget(null);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleLogout() {
+    try {
+      await api.logout();
+    } finally {
+      clearCsrfToken();
+      window.location.href = '/';
+    }
+  }
+
+  const connectedHostsCount = hosts.filter((h) => h.status === 'connected').length;
+
+  const sidebarContent = (
+    <div className="flex flex-col justify-between h-full">
+      <div>
+        <div className="p-5 sm:p-6 border-b border-yellow-200 bg-yellow-400 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-white text-yellow-600 font-black flex items-center justify-center shadow-sm">
+              O
+            </div>
+            <div>
+              <h1 className="font-bold text-slate-900 leading-tight">{t('appShortName')}</h1>
+              <span className="text-xs font-semibold text-slate-800/80">{t('adminPanel')}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="md:hidden w-8 h-8 rounded-lg bg-white/80 text-slate-900 font-bold flex items-center justify-center cursor-pointer"
+            aria-label={t('nav.closeMenu')}
+          >
+            ×
+          </button>
+        </div>
+
+        <nav className="p-4 space-y-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('hosts');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${
+              activeTab === 'hosts'
+                ? 'bg-yellow-100 text-slate-900'
+                : 'text-slate-600 hover:bg-yellow-50'
+            }`}
+          >
+            <span>{t('nav.hosts')}</span>
+            <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
+              {hosts.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('containers');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${
+              activeTab === 'containers'
+                ? 'bg-yellow-100 text-slate-900'
+                : 'text-slate-600 hover:bg-yellow-50'
+            }`}
+          >
+            <span>{t('nav.containers')}</span>
+            <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
+              {stats.total}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('users');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center justify-between transition cursor-pointer ${
+              activeTab === 'users'
+                ? 'bg-yellow-100 text-slate-900'
+                : 'text-slate-600 hover:bg-yellow-50'
+            }`}
+          >
+            <span>{t('nav.users')}</span>
+            <span className="bg-yellow-400 text-slate-900 text-xs font-bold px-2 py-0.5 rounded-full">
+              {users.length}
+            </span>
+          </button>
+
+          <div className="pt-3 mt-3 border-t border-yellow-100 space-y-1">
+            <div className="px-3.5 py-1.5 text-slate-500 text-xs">Fastify v5 · ESM</div>
+            <div className="px-3.5 py-1.5 text-slate-500 text-xs">
+              Node {stats.nodeVersion || '24 LTS'} · SQLite
+            </div>
+          </div>
+        </nav>
+      </div>
+
+      <div className="p-4 border-t border-yellow-200 bg-yellow-50/60">
+        <p className="text-xs font-semibold text-slate-800 truncate">{user?.name}</p>
+        <p className="text-xs text-slate-500 mb-3">
+          {t('common.role')}: {user?.role}
+        </p>
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="w-full rounded-lg bg-white hover:bg-yellow-100 border border-yellow-300 text-slate-800 font-semibold text-xs py-2.5 transition cursor-pointer"
+        >
+          {t('common.logout')}
+        </button>
+      </div>
+    </div>
+  );
+
+  const headerTitle =
+    activeTab === 'hosts'
+      ? t('hosts.title')
+      : activeTab === 'containers'
+      ? t('containers.title')
+      : t('users.title');
+
+  const headerSubtitle =
+    activeTab === 'hosts'
+      ? t('hosts.subtitle')
+      : activeTab === 'containers'
+      ? t('containers.subtitle')
+      : t('users.subtitle');
+
+  return (
+    <div className="min-h-screen flex bg-yellow-50/40">
+      {/* Desktop Sidebar */}
+      <aside className="w-64 shrink-0 bg-white border-r border-yellow-200 hidden md:block">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Drawer Sidebar */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-40 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[80vw] bg-white shadow-2xl z-50 h-full">
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main className="flex-1 flex flex-col min-w-0">
+        <header className="bg-white border-b border-yellow-200 px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3 sticky top-0 z-30">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="md:hidden shrink-0 w-10 h-10 rounded-xl bg-yellow-100 hover:bg-yellow-200 text-slate-900 font-bold flex flex-col items-center justify-center gap-1 cursor-pointer"
+              aria-label={t('nav.openMenu')}
+            >
+              <span className="w-5 h-0.5 bg-slate-900 rounded" />
+              <span className="w-5 h-0.5 bg-slate-900 rounded" />
+              <span className="w-5 h-0.5 bg-slate-900 rounded" />
+            </button>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-xl font-bold text-slate-900 truncate">
+                {headerTitle}
+              </h2>
+              <p className="text-xs text-slate-500 hidden sm:block">{headerSubtitle}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <LanguageSwitcher />
+            {activeTab === 'hosts' ? (
+              <button
+                type="button"
+                onClick={() => setShowCreateHostModal(true)}
+                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm transition cursor-pointer"
+              >
+                {t('hosts.addShort')}
+                <span className="hidden sm:inline">{t('hosts.addLong')}</span>
+              </button>
+            ) : activeTab === 'containers' ? (
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(true)}
+                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm transition cursor-pointer"
+              >
+                {t('containers.newShort')}
+                <span className="hidden sm:inline">{t('containers.newLong')}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowCreateUserModal(true)}
+                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm transition cursor-pointer"
+              >
+                {t('users.newShort')}
+                <span className="hidden sm:inline">{t('users.newLong')}</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 max-w-6xl w-full mx-auto">
+          {error && (
+            <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-2">
+              <span className="break-words">{error}</span>
+              <button
+                type="button"
+                onClick={() => setError('')}
+                className="shrink-0 text-xs font-bold underline cursor-pointer"
+              >
+                {t('common.close')}
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'hosts' ? (
+            <>
+              <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                <div className="bg-white rounded-2xl border border-yellow-200 p-4 sm:p-5 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    {t('hosts.totalMachines')}
+                  </p>
+                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+                    {hosts.length}
+                  </p>
+                </div>
+                <div className="bg-yellow-400 rounded-2xl border border-yellow-300 p-4 sm:p-5 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
+                    {t('hosts.connected')}
+                  </p>
+                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+                    {connectedHostsCount}
+                  </p>
+                </div>
+                <div className="bg-white rounded-2xl border border-yellow-200 p-4 sm:p-5 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    {t('hosts.disconnected')}
+                  </p>
+                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+                    {hosts.length - connectedHostsCount}
+                  </p>
+                </div>
+              </section>
+
+              {!loading && hosts.length === 0 ? (
+                <section className="bg-white rounded-2xl border border-dashed border-yellow-300 p-8 sm:p-12 text-center space-y-4">
+                  <div className="w-12 h-12 mx-auto rounded-2xl bg-yellow-100 text-yellow-700 font-black flex items-center justify-center text-xl">
+                    H
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-slate-900">{t('hosts.emptyTitle')}</h3>
+                    <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+                      {t('hosts.emptyDesc')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateHostModal(true)}
+                    className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-sm px-5 py-2.5 shadow-sm transition cursor-pointer"
+                  >
+                    {t('hosts.addFirst')}
+                  </button>
+                </section>
+              ) : (
+                <>
+                  <section className="space-y-3 md:hidden">
+                    {hosts.map((h) => (
+                      <div
+                        key={h.id}
+                        className="bg-white rounded-2xl border border-yellow-200 p-4 shadow-xs space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="font-bold text-slate-900 truncate">{h.name}</h3>
+                            <p className="font-mono text-xs text-slate-500 truncate">
+                              {h.protocol}://{h.host}
+                              {h.port ? `:${h.port}` : ''}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
+                              h.status === 'connected'
+                                ? 'bg-yellow-400 text-slate-900'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {h.status === 'connected'
+                              ? t('hosts.statusConnected')
+                              : t('hosts.statusDisconnected')}
+                          </span>
+                        </div>
+
+                        <div className="text-xs bg-yellow-50/60 rounded-xl p-2.5 flex justify-between">
+                          <span className="text-slate-500">{t('common.environment')}</span>
+                          <span className="capitalize font-semibold text-slate-800">
+                            {h.environment}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          {h.status === 'connected' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleHostConnection(h.id, 'disconnect')}
+                              className="py-2 rounded-xl bg-yellow-100 hover:bg-yellow-200 text-slate-900 text-xs font-bold cursor-pointer"
+                            >
+                              {t('hosts.disconnect')}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleHostConnection(h.id, 'connect')}
+                              className="py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                            >
+                              {t('hosts.connect')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setDeleteHostTarget(h)}
+                            className="py-2 rounded-xl bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                          >
+                            {t('common.delete')}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </section>
+
+                  <section className="hidden md:block bg-white rounded-2xl border border-yellow-200 shadow-xs overflow-hidden">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-yellow-50 border-b border-yellow-200 text-xs font-bold uppercase text-slate-600">
+                            <th className="px-5 py-3.5">{t('hosts.colMachine')}</th>
+                            <th className="px-5 py-3.5">{t('hosts.colHost')}</th>
+                            <th className="px-5 py-3.5">{t('common.environment')}</th>
+                            <th className="px-5 py-3.5">{t('common.status')}</th>
+                            <th className="px-5 py-3.5 text-right">{t('common.actions')}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-yellow-100 text-sm">
+                          {hosts.map((h) => (
+                            <tr key={h.id} className="hover:bg-yellow-50/40 transition">
+                              <td className="px-5 py-3.5 font-semibold text-slate-900">{h.name}</td>
+                              <td className="px-5 py-3.5 font-mono text-xs text-slate-600">
+                                {h.protocol}://{h.host}
+                                {h.port ? `:${h.port}` : ''}
+                              </td>
+                              <td className="px-5 py-3.5 text-xs capitalize text-slate-700">
+                                {h.environment}
+                              </td>
+                              <td className="px-5 py-3.5">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
+                                    h.status === 'connected'
+                                      ? 'bg-yellow-400 text-slate-900'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      h.status === 'connected' ? 'bg-slate-900' : 'bg-slate-400'
+                                    }`}
+                                  />
+                                  {h.status === 'connected'
+                                    ? t('hosts.statusConnected')
+                                    : t('hosts.statusDisconnected')}
+                                </span>
+                              </td>
+                              <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
+                                {h.status === 'connected' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleHostConnection(h.id, 'disconnect')}
+                                    className="px-3 py-1.5 rounded-lg bg-yellow-100 hover:bg-yellow-200 text-slate-900 text-xs font-bold cursor-pointer"
+                                  >
+                                    {t('hosts.disconnect')}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleHostConnection(h.id, 'connect')}
+                                    className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                                  >
+                                    {t('hosts.connect')}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteHostTarget(h)}
+                                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                                >
+                                  {t('common.delete')}
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                </>
+              )}
+            </>
+          ) : activeTab === 'containers' ? (
+            <>
+              <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                <div className="bg-white rounded-2xl border border-yellow-200 p-4 sm:p-5 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    {t('containers.total')}
+                  </p>
+                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{stats.total}</p>
+                </div>
+                <div className="bg-yellow-400 rounded-2xl border border-yellow-300 p-4 sm:p-5 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
+                    {t('containers.running')}
+                  </p>
+                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{stats.running}</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-yellow-200 p-4 sm:p-5 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    {t('containers.stopped')}
+                  </p>
+                  <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">{stats.stopped}</p>
+                </div>
+              </section>
+
+              <section className="bg-white rounded-2xl border border-yellow-200 p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+                <input
+                  type="search"
+                  placeholder={t('containers.searchPlaceholder')}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="flex-1 rounded-xl border border-yellow-300 bg-yellow-50/30 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white"
+                />
+                <div className="grid grid-cols-3 sm:flex gap-2">
+                  {[
+                    { key: 'all', label: t('containers.filterAll') },
+                    { key: 'running', label: t('containers.filterRunning') },
+                    { key: 'stopped', label: t('containers.filterStopped') }
+                  ].map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setStatusFilter(item.key)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                        statusFilter === item.key
+                          ? 'bg-yellow-400 text-slate-900 shadow-xs'
+                          : 'bg-yellow-50 text-slate-600 hover:bg-yellow-100'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              <section className="space-y-3 md:hidden">
+                {loading ? (
+                  <div className="bg-white rounded-2xl border border-yellow-200 p-6 text-center text-sm text-slate-500">
+                    {t('containers.loading')}
+                  </div>
+                ) : containers.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-yellow-200 p-6 text-center text-sm text-slate-500">
+                    {t('containers.empty')}
+                  </div>
+                ) : (
+                  containers.map((c) => (
+                    <div
+                      key={c.id}
+                      className="bg-white rounded-2xl border border-yellow-200 p-4 shadow-xs space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="font-bold text-slate-900 truncate">{c.name}</h3>
+                          <p className="font-mono text-xs text-slate-500 truncate">{c.image}</p>
+                        </div>
+                        <span
+                          className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
+                            c.status === 'running'
+                              ? 'bg-yellow-400 text-slate-900'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {c.status}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-xs bg-yellow-50/60 rounded-xl p-2.5">
+                        <div>
+                          <span className="text-slate-500 block">{t('containers.colPorts')}</span>
+                          <span className="font-mono font-semibold text-slate-800">{c.ports}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">{t('common.environment')}</span>
+                          <span className="capitalize font-semibold text-slate-800">{c.environment}</span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        {c.status === 'running' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleAction(c.id, 'stop')}
+                            className="py-2 rounded-xl bg-yellow-100 hover:bg-yellow-200 text-slate-900 text-xs font-bold cursor-pointer"
+                          >
+                            {t('containers.stop')}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleAction(c.id, 'start')}
+                            className="py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                          >
+                            {t('containers.start')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(c)}
+                          className="py-2 rounded-xl bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                        >
+                          {t('common.delete')}
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </section>
+
+              <section className="hidden md:block bg-white rounded-2xl border border-yellow-200 shadow-xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-yellow-50 border-b border-yellow-200 text-xs font-bold uppercase text-slate-600">
+                        <th className="px-5 py-3.5">{t('containers.colName')}</th>
+                        <th className="px-5 py-3.5">{t('containers.colImage')}</th>
+                        <th className="px-5 py-3.5">{t('common.status')}</th>
+                        <th className="px-5 py-3.5">{t('containers.colPorts')}</th>
+                        <th className="px-5 py-3.5">{t('common.environment')}</th>
+                        <th className="px-5 py-3.5 text-right">{t('common.actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-yellow-100 text-sm">
+                      {loading ? (
+                        <tr>
+                          <td colSpan="6" className="px-5 py-8 text-center text-slate-500">
+                            {t('containers.loading')}
+                          </td>
+                        </tr>
+                      ) : containers.length === 0 ? (
+                        <tr>
+                          <td colSpan="6" className="px-5 py-8 text-center text-slate-500">
+                            {t('containers.empty')}
+                          </td>
+                        </tr>
+                      ) : (
+                        containers.map((c) => (
+                          <tr key={c.id} className="hover:bg-yellow-50/40 transition">
+                            <td className="px-5 py-3.5 font-semibold text-slate-900">{c.name}</td>
+                            <td className="px-5 py-3.5 font-mono text-xs text-slate-600">{c.image}</td>
+                            <td className="px-5 py-3.5">
+                              <span
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
+                                  c.status === 'running'
+                                    ? 'bg-yellow-400 text-slate-900'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    c.status === 'running' ? 'bg-slate-900' : 'bg-slate-400'
+                                  }`}
+                                />
+                                {c.status}
+                              </span>
+                            </td>
+                            <td className="px-5 py-3.5 font-mono text-xs text-slate-600">{c.ports}</td>
+                            <td className="px-5 py-3.5 text-xs capitalize text-slate-700">
+                              {c.environment}
+                            </td>
+                            <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
+                              {c.status === 'running' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAction(c.id, 'stop')}
+                                  className="px-3 py-1.5 rounded-lg bg-yellow-100 hover:bg-yellow-200 text-slate-900 text-xs font-bold cursor-pointer"
+                                >
+                                  {t('containers.stop')}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAction(c.id, 'start')}
+                                  className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                                >
+                                  {t('containers.start')}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(c)}
+                                className="px-3 py-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                              >
+                                {t('common.delete')}
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          ) : (
+            <>
+              <section className="space-y-3 md:hidden">
+                {users.map((u) => (
+                  <div
+                    key={u.id}
+                    className="bg-white rounded-2xl border border-yellow-200 p-4 shadow-xs space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-slate-900 truncate">{u.name}</h3>
+                        <p className="text-xs text-slate-500 truncate">{u.email}</p>
+                      </div>
+                      <span className="shrink-0 px-2.5 py-1 rounded-full text-xs font-bold bg-yellow-100 text-slate-900 capitalize">
+                        {u.role}
+                      </span>
+                    </div>
+                    {u.id !== user?.id && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteUserTarget(u)}
+                        className="w-full py-2 rounded-xl bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                      >
+                        {t('users.deleteBtn')}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </section>
+
+              <section className="hidden md:block bg-white rounded-2xl border border-yellow-200 shadow-xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-yellow-50 border-b border-yellow-200 text-xs font-bold uppercase text-slate-600">
+                        <th className="px-5 py-3.5">{t('users.colName')}</th>
+                        <th className="px-5 py-3.5">{t('users.colEmail')}</th>
+                        <th className="px-5 py-3.5">{t('users.colRole')}</th>
+                        <th className="px-5 py-3.5 text-right">{t('common.actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-yellow-100 text-sm">
+                      {users.map((u) => (
+                        <tr key={u.id} className="hover:bg-yellow-50/40 transition">
+                          <td className="px-5 py-3.5 font-semibold text-slate-900">{u.name}</td>
+                          <td className="px-5 py-3.5 text-slate-600">{u.email}</td>
+                          <td className="px-5 py-3.5">
+                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-yellow-100 text-slate-900 capitalize">
+                              {u.role}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            {u.id === user?.id ? (
+                              <span className="text-xs text-slate-400 font-semibold">
+                                {t('common.currentSession')}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteUserTarget(u)}
+                                className="px-3 py-1.5 rounded-lg bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-red-600 text-xs font-bold cursor-pointer"
+                              >
+                                {t('common.delete')}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+      </main>
+
+      {/* Create Host Modal */}
+      {showCreateHostModal && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div className="bg-yellow-400 px-6 sm:px-8 py-5 flex items-center justify-between sticky top-0 z-10">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">{t('hosts.modalTitle')}</h3>
+                <p className="text-xs font-medium text-slate-800/80">{t('hosts.modalSubtitle')}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateHostModal(false)}
+                className="w-8 h-8 rounded-lg bg-white/70 hover:bg-white text-slate-900 font-bold text-lg leading-none flex items-center justify-center cursor-pointer"
+                aria-label={t('common.close')}
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleCreateHost} className="p-6 sm:p-8 space-y-5">
+              <div>
+                <FieldLabel label={t('hosts.fieldName')} required help={t('hosts.helpName')} />
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={newHostForm.name}
+                  onChange={(e) => setNewHostForm({ ...newHostForm, name: e.target.value })}
+                  placeholder="Servidor Producción 01"
+                  className="w-full rounded-xl border border-yellow-300 bg-yellow-50/20 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                <div className="sm:col-span-4">
+                  <FieldLabel
+                    label={t('hosts.fieldProtocol')}
+                    required
+                    help={t('hosts.helpProtocol')}
+                  />
+                  <select
+                    value={newHostForm.protocol}
+                    onChange={(e) => setNewHostForm({ ...newHostForm, protocol: e.target.value })}
+                    className="w-full rounded-xl border border-yellow-300 px-4 py-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  >
+                    <option value="tcp">tcp</option>
+                    <option value="tls">tls</option>
+                    <option value="ssh">ssh</option>
+                    <option value="unix">unix</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-8">
+                  <FieldLabel label={t('hosts.fieldHost')} required help={t('hosts.helpHost')} />
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    value={newHostForm.host}
+                    onChange={(e) => setNewHostForm({ ...newHostForm, host: e.target.value })}
+                    placeholder={
+                      newHostForm.protocol === 'unix'
+                        ? '/var/run/docker.sock'
+                        : '192.168.1.50'
+                    }
+                    className="w-full rounded-xl border border-yellow-300 bg-yellow-50/20 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {newHostForm.protocol !== 'unix' && (
+                  <div>
+                    <FieldLabel label={t('hosts.fieldPort')} help={t('hosts.helpPort')} />
+                    <input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={newHostForm.port}
+                      onChange={(e) => setNewHostForm({ ...newHostForm, port: e.target.value })}
+                      placeholder="2375"
+                      className="w-full rounded-xl border border-yellow-300 bg-yellow-50/20 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400 focus:bg-white"
+                    />
+                  </div>
+                )}
+                <div className={newHostForm.protocol === 'unix' ? 'sm:col-span-2' : ''}>
+                  <FieldLabel label={t('hosts.fieldEnv')} required help={t('hosts.helpEnv')} />
+                  <select
+                    value={newHostForm.environment}
+                    onChange={(e) => setNewHostForm({ ...newHostForm, environment: e.target.value })}
+                    className="w-full rounded-xl border border-yellow-300 px-4 py-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  >
+                    <option value="local">{t('common.local')}</option>
+                    <option value="staging">{t('common.staging')}</option>
+                    <option value="production">{t('common.production')}</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-yellow-100">
+                <p className="text-xs text-slate-500">
+                  <span className="text-red-500 font-bold">*</span> {t('common.requiredFields')}
+                </p>
+                <div className="flex flex-col-reverse sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateHostModal(false)}
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer"
+                  >
+                    {t('common.cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-sm font-bold shadow-xs cursor-pointer"
+                  >
+                    {t('hosts.saveHost')}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Host Modal */}
+      {deleteHostTarget && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+            <h3 className="font-bold text-slate-900 text-lg">{t('hosts.deleteTitle')}</h3>
+            <p className="text-sm text-slate-600">
+              {t('hosts.deleteConfirm')}{' '}
+              <span className="font-bold text-slate-900">{deleteHostTarget.name}</span>?
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteHostTarget(null)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteHost}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer"
+              >
+                {t('common.delete')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Container Modal */}
+      {showCreateModal && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
+            <div className="bg-yellow-400 px-6 py-4 flex items-center justify-between sticky top-0">
+              <h3 className="font-bold text-slate-900">{t('containers.modalTitle')}</h3>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="text-slate-900 font-bold text-lg leading-none cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleCreate} className="p-6 space-y-4">
+              <div>
+                <FieldLabel label={t('containers.colName')} required />
+                <input
+                  type="text"
+                  required
+                  pattern="^[a-zA-Z0-9._-]+$"
+                  value={newForm.name}
+                  onChange={(e) => setNewForm({ ...newForm, name: e.target.value })}
+                  placeholder="mi-servicio-node"
+                  className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                />
+              </div>
+              <div>
+                <FieldLabel label={t('containers.fieldImage')} required />
+                <input
+                  type="text"
+                  required
+                  value={newForm.image}
+                  onChange={(e) => setNewForm({ ...newForm, image: e.target.value })}
+                  className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <FieldLabel label={t('containers.colPorts')} />
+                  <input
+                    type="text"
+                    value={newForm.ports}
+                    onChange={(e) => setNewForm({ ...newForm, ports: e.target.value })}
+                    className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  />
+                </div>
+                <div>
+                  <FieldLabel label={t('common.environment')} required />
+                  <select
+                    value={newForm.environment}
+                    onChange={(e) => setNewForm({ ...newForm, environment: e.target.value })}
+                    className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  >
+                    <option value="local">{t('common.local')}</option>
+                    <option value="production">{t('common.production')}</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-sm font-bold cursor-pointer"
+                >
+                  {t('common.create')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Create User Modal */}
+      {showCreateUserModal && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
+            <div className="bg-yellow-400 px-6 py-4 flex items-center justify-between sticky top-0">
+              <h3 className="font-bold text-slate-900">{t('users.modalTitle')}</h3>
+              <button
+                type="button"
+                onClick={() => setShowCreateUserModal(false)}
+                className="text-slate-900 font-bold text-lg leading-none cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleCreateUser} className="p-6 space-y-4">
+              <div>
+                <FieldLabel label={t('users.colName')} required />
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={newUserForm.name}
+                  onChange={(e) => setNewUserForm({ ...newUserForm, name: e.target.value })}
+                  placeholder="Ana López"
+                  className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                />
+              </div>
+              <div>
+                <FieldLabel label={t('users.colEmail')} required />
+                <input
+                  type="email"
+                  required
+                  value={newUserForm.email}
+                  onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
+                  placeholder="ana@otterdock.local"
+                  className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <FieldLabel label={t('users.colRole')} required />
+                  <select
+                    value={newUserForm.role}
+                    onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value })}
+                    className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  >
+                    <option value="operator">Operator</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+                <div>
+                  <FieldLabel label={t('users.fieldPassword')} required />
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={newUserForm.password}
+                    onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
+                    placeholder={t('users.passwordPlaceholder')}
+                    className="w-full rounded-xl border border-yellow-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateUserModal(false)}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-sm font-bold cursor-pointer"
+                >
+                  {t('common.save')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Container Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+            <h3 className="font-bold text-slate-900 text-lg">{t('containers.deleteTitle')}</h3>
+            <p className="text-sm text-slate-600">
+              {t('containers.deleteConfirm')}{' '}
+              <span className="font-bold text-slate-900">{deleteTarget.name}</span>?
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer"
+              >
+                {t('common.delete')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete User Modal */}
+      {deleteUserTarget && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl border border-yellow-200 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+            <h3 className="font-bold text-slate-900 text-lg">{t('users.deleteTitle')}</h3>
+            <p className="text-sm text-slate-600">
+              {t('users.deleteConfirm')}{' '}
+              <span className="font-bold text-slate-900">{deleteUserTarget.name}</span>?{' '}
+              {t('users.deleteSessionsNote')}
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteUserTarget(null)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteUser}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer"
+              >
+                {t('common.delete')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

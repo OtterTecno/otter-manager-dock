@@ -1,0 +1,21 @@
+services:
+  app:
+    build:
+      context: .
+      target: dev
+    container_name: otter-manager-dock-local
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      PORT: 4001
+      CORS_ORIGINS: http://localhost:4001,http://127.0.0.1:4001
+      DB_PATH: /app/config/db/otter-dock.sqlite
+      SESSION_SECRET: ${SESSION_SECRET:-}
+    ports:
+      - "4001:4001"
+    volumes:
+      - ./src:/app/src
+      - ./index.html:/app/index.html
+      - ./vite.config.js:/app/vite.config.js
+      - ./config/db:/app/config/db
+    restart: unless-stopped

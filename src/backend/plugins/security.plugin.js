@@ -1,0 +1,60 @@
+// ESM
+import crypto from 'node:crypto';
+import { config } from '../config/env.js';
+
+export const SESSION_COOKIE_NAME = config.isProd ? '__Host-otter_session' : 'otter_session';
+
+export function buildCookieOptions(maxAgeMs) {
+  return {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.isProd,
+    maxAge: Math.floor(maxAgeMs / 1000)
+  };
+}
+
+export async function securityPlugin(fastify) {
+  fastify.addHook('onSend', async (_request, reply, payload) => {
+    reply.header(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+    );
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    reply.header('Cache-Control', 'no-store');
+    return payload;
+  });
+
+  fastify.decorate('requireAdmin', async function requireAdmin(request, reply) {
+    const token = request.cookies?.[SESSION_COOKIE_NAME];
+    const auth = await fastify.authService.getSessionUser(token);
+
+    if (!auth || auth.user.role !== 'admin') {
+      return reply.code(401).send({ error: 'Authentication required' });
+    }
+
+    const method = request.method.toUpperCase();
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) {
+      const providedCsrf = String(request.headers['x-csrf-token'] || '');
+      const expectedCsrf = auth.session.csrfToken;
+      const providedBuf = Buffer.from(providedCsrf);
+      const expectedBuf = Buffer.from(expectedCsrf);
+
+      if (
+        providedBuf.length !== expectedBuf.length ||
+        !crypto.timingSafeEqual(providedBuf, expectedBuf)
+      ) {
+        return reply.code(403).send({ error: 'Invalid CSRF token' });
+      }
+    }
+
+    request.user = auth.user;
+    request.session = auth.session;
+  });
+}
+
+// Expose hooks and decorators to the parent Fastify scope (same as fastify-plugin)
+securityPlugin[Symbol.for('skip-override')] = true;
