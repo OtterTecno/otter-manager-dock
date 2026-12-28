@@ -124,6 +124,14 @@ export const api = {
     request(
       `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/top`
     ),
+  execHostContainer: (hostId, containerId, payload) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/containers/${encodeURIComponent(containerId)}/exec`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    ),
   getJobs: () => request('/api/jobs'),
   updateJob: (id, payload) =>
     request(`/api/jobs/${encodeURIComponent(id)}`, {

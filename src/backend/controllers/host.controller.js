@@ -244,6 +244,37 @@ export function createHostController(hostService) {
       } catch (err) {
         return reply.code(502).send({ error: err.message });
       }
+    },
+
+    async execContainer(request, reply) {
+      const { id, containerId } = request.params;
+      const { command, shell } = request.body;
+      try {
+        const res = await hostService.execHostContainer(id, containerId, { command, shell });
+        if (!res) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        const endpoint = `${res.host.protocol}://${res.host.host}${res.host.port ? `:${res.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: res.result.exitCode === 0 ? 'info' : 'warn',
+          action: 'CONTAINER_EXEC',
+          user: request.user?.email,
+          hostName: res.host.name,
+          endpoint,
+          containerId,
+          message: `Consola (${shell || 'sh'}): "${command}" -> exit ${res.result.exitCode}`
+        });
+        return reply.code(200).send({ data: res.result });
+      } catch (err) {
+        request.server.dockerLogService?.writeAction({
+          level: 'error',
+          action: 'CONTAINER_EXEC_ERROR',
+          user: request.user?.email,
+          containerId,
+          message: `Error consola en ${containerId.slice(0, 12)}: ${err.message}`
+        });
+        return reply.code(502).send({ error: err.message });
+      }
     }
   };
 }

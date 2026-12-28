@@ -6,6 +6,7 @@ import {
   fetchDockerContainerLogs,
   fetchDockerContainerStats,
   fetchDockerContainerProcesses,
+  execDockerContainerCommand,
   runDockerContainerAction,
   removeDockerContainer
 } from './docker-client.service.js';
@@ -167,5 +168,12 @@ export class HostService {
     if (!host) return null;
     const top = await fetchDockerContainerProcesses(host, containerId);
     return { host, top };
+  }
+
+  async execHostContainer(hostId, containerId, { command, shell }) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    const result = await execDockerContainerCommand(host, containerId, { command, shell });
+    return { host, result };
   }
 }
