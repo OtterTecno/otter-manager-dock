@@ -109,6 +109,23 @@ async function handleExecUpgrade(fastify, req, socket, auth) {
     return;
   }
 
+  // Enforce group ownership for operator role on WebSocket console
+  if (auth.user.role === 'operator') {
+    const allowed = await fastify.groupService.getAllowedContainersForUser(auth.user.id);
+    const inspected = await fastify.hostService.inspectHostContainer(hostId, containerId).catch(() => null);
+    if (!inspected || !allowed.has(inspected.details.name)) {
+      fastify.auditLogService?.writeAudit({
+        level: 'warn',
+        action: 'ACCESS_DENIED',
+        user: auth.user.email,
+        message: `Operator sin permiso para abrir consola en contenedor ${containerId.slice(0, 12)}`
+      });
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+  }
+
   const key = req.headers['sec-websocket-key'];
   if (!key) {
     socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');

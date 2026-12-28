@@ -1,5 +1,23 @@
 // ESM
 export function createHostController(hostService) {
+  async function assertContainerAccess(request, reply, hostId, containerId) {
+    if (request.user?.role !== 'operator') return true;
+    const allowed = await request.server.groupService.getAllowedContainersForUser(request.user.id);
+    const inspected = await hostService.inspectHostContainer(hostId, containerId);
+    if (!inspected || !allowed.has(inspected.details.name)) {
+      request.server.auditLogService?.writeAudit({
+        level: 'warn',
+        action: 'ACCESS_DENIED',
+        user: request.user?.email,
+        ip: request.ip,
+        message: `Operator sin permiso para acceder al contenedor ${containerId.slice(0, 12)}`
+      });
+      reply.code(403).send({ error: 'No tienes permiso para acceder a este contenedor' });
+      return false;
+    }
+    return true;
+  }
+
   return {
     async list(_request, reply) {
       const hosts = await hostService.listHosts();
@@ -103,6 +121,7 @@ export function createHostController(hostService) {
       const { id, containerId } = request.params;
       const { action } = request.body;
       try {
+        if (!(await assertContainerAccess(request, reply, id, containerId))) return;
         const result = await hostService.containerAction(id, containerId, action);
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
@@ -148,6 +167,7 @@ export function createHostController(hostService) {
     async removeContainer(request, reply) {
       const { id, containerId } = request.params;
       try {
+        if (!(await assertContainerAccess(request, reply, id, containerId))) return;
         const result = await hostService.deleteHostContainer(id, containerId);
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
@@ -186,6 +206,7 @@ export function createHostController(hostService) {
     async inspectContainer(request, reply) {
       const { id, containerId } = request.params;
       try {
+        if (!(await assertContainerAccess(request, reply, id, containerId))) return;
         const result = await hostService.inspectHostContainer(id, containerId);
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
@@ -217,6 +238,7 @@ export function createHostController(hostService) {
       const { id, containerId } = request.params;
       const { tail, silent } = request.query;
       try {
+        if (!(await assertContainerAccess(request, reply, id, containerId))) return;
         const result = await hostService.getHostContainerLogs(id, containerId, tail);
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
@@ -242,6 +264,7 @@ export function createHostController(hostService) {
     async containerStats(request, reply) {
       const { id, containerId } = request.params;
       try {
+        if (!(await assertContainerAccess(request, reply, id, containerId))) return;
         const result = await hostService.getHostContainerStats(id, containerId);
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
@@ -255,6 +278,7 @@ export function createHostController(hostService) {
     async containerProcesses(request, reply) {
       const { id, containerId } = request.params;
       try {
+        if (!(await assertContainerAccess(request, reply, id, containerId))) return;
         const result = await hostService.getHostContainerProcesses(id, containerId);
         if (!result) {
           return reply.code(404).send({ error: 'Host no encontrado' });
@@ -269,6 +293,7 @@ export function createHostController(hostService) {
       const { id, containerId } = request.params;
       const { command, shell, user } = request.body;
       try {
+        if (!(await assertContainerAccess(request, reply, id, containerId))) return;
         const res = await hostService.execHostContainer(id, containerId, { command, shell, user });
         if (!res) {
           return reply.code(404).send({ error: 'Host no encontrado' });
@@ -299,6 +324,7 @@ export function createHostController(hostService) {
     async recreateContainer(request, reply) {
       const { id, containerId } = request.params;
       try {
+        if (!(await assertContainerAccess(request, reply, id, containerId))) return;
         const res = await hostService.recreateHostContainer(id, containerId, request.body);
         if (!res) {
           return reply.code(404).send({ error: 'Host no encontrado' });
