@@ -710,3 +710,434 @@ export async function recreateDockerContainer(hostRecord, containerId, payload) 
 
   return { id: newId, name: payload.name };
 }
+
+function formatImageSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
+export async function fetchDockerImages(hostRecord, timeoutMs = 5000) {
+  const [imagesRes, containersRes] = await Promise.all([
+    dockerRequest(hostRecord, { method: 'GET', path: '/images/json?all=0', timeoutMs }),
+    dockerRequest(hostRecord, { method: 'GET', path: '/containers/json?all=1', timeoutMs }).catch(
+      () => ({ body: '[]' })
+    )
+  ]);
+
+  const rawImages = JSON.parse(imagesRes.body || '[]');
+  const rawContainers = JSON.parse(containersRes.body || '[]');
+
+  const usageMap = new Map();
+  for (const c of rawContainers) {
+    if (c.ImageID) {
+      const list = usageMap.get(c.ImageID) || [];
+      const rawName = Array.isArray(c.Names) && c.Names[0] ? c.Names[0].replace(/^\//, '') : (c.Id || '').slice(0, 12);
+      list.push({
+        name: rawName,
+        state: String(c.State || 'exited').toLowerCase()
+      });
+      usageMap.set(c.ImageID, list);
+    }
+  }
+
+  return rawImages.map((img) => {
+    const id = String(img.Id || '');
+    const shortId = id.replace(/^sha256:/, '').slice(0, 12);
+    const repoTags = Array.isArray(img.RepoTags) && img.RepoTags.length > 0 ? img.RepoTags : ['<none>:<none>'];
+    const primary = repoTags[0];
+    const lastColon = primary.lastIndexOf(':');
+    const repository = lastColon > 0 ? primary.slice(0, lastColon) : primary;
+    const tag = lastColon > 0 ? primary.slice(lastColon + 1) : '<none>';
+    const sizeBytes = Number(img.Size || 0);
+    const containers = usageMap.get(id) || [];
+    const containersCount = containers.length;
+    const created = img.Created ? new Date(img.Created * 1000).toISOString() : null;
+
+    return {
+      id,
+      shortId,
+      repoTags,
+      repository,
+      tag,
+      sizeBytes,
+      sizeLabel: formatImageSize(sizeBytes),
+      created,
+      containers,
+      containersCount,
+      inUse: containersCount > 0,
+      dangling: repository === '<none>' && tag === '<none>'
+    };
+  });
+}
+
+export async function removeDockerImage(hostRecord, imageId, force = false, timeoutMs = 15000) {
+  await dockerRequest(hostRecord, {
+    method: 'DELETE',
+    path: `/images/${encodeURIComponent(imageId)}?force=${force ? '1' : '0'}`,
+    timeoutMs
+  });
+  return { ok: true };
+}
+
+export async function pruneDockerImages(hostRecord, timeoutMs = 30000) {
+  const { body } = await dockerRequest(hostRecord, {
+    method: 'POST',
+    path: '/images/prune',
+    timeoutMs
+  });
+  const parsed = JSON.parse(body || '{}');
+  const deleted = Array.isArray(parsed.ImagesDeleted) ? parsed.ImagesDeleted.length : 0;
+  const reclaimedBytes = Number(parsed.SpaceReclaimed || 0);
+  return {
+    deleted,
+    reclaimedBytes,
+    reclaimedLabel: formatImageSize(reclaimedBytes)
+  };
+}
+
+export async function inspectDockerImage(hostRecord, imageId, timeoutMs = 8000) {
+  const encoded = encodeURIComponent(imageId);
+  const [inspectRes, historyRes] = await Promise.all([
+    dockerRequest(hostRecord, { method: 'GET', path: `/images/${encoded}/json`, timeoutMs }),
+    dockerRequest(hostRecord, { method: 'GET', path: `/images/${encoded}/history`, timeoutMs }).catch(
+      () => ({ body: '[]' })
+    )
+  ]);
+
+  const info = JSON.parse(inspectRes.body || '{}');
+  const rawHistory = JSON.parse(historyRes.body || '[]');
+  const cfg = info.Config || {};
+
+  const exposedPorts = cfg.ExposedPorts ? Object.keys(cfg.ExposedPorts) : [];
+  const volumes = cfg.Volumes ? Object.keys(cfg.Volumes) : [];
+  const layers = Array.isArray(info.RootFS?.Layers) ? info.RootFS.Layers : [];
+
+  const history = Array.isArray(rawHistory)
+    ? rawHistory.map((h, idx) => {
+        const command = String(h.CreatedBy || '');
+        const cleanCmd = command.replace(/^\/bin\/sh -c (#\(nop\)\s*)?/, '').trim();
+        const firstWord = (cleanCmd.split(/\s+/)[0] || '').toUpperCase();
+        const known = ['RUN', 'COPY', 'ADD', 'ENV', 'WORKDIR', 'CMD', 'ENTRYPOINT', 'EXPOSE', 'VOLUME', 'LABEL', 'ARG', 'USER'];
+        const instruction = known.includes(firstWord)
+          ? firstWord
+          : command.includes('/bin/sh -c') && !command.includes('#(nop)')
+            ? 'RUN'
+            : 'LAYER';
+        const sizeBytes = Number(h.Size || 0);
+        return {
+          index: idx + 1,
+          id: h.Id && h.Id !== '<missing>' ? String(h.Id).replace(/^sha256:/, '').slice(0, 12) : '<missing>',
+          created: h.Created ? new Date(h.Created * 1000).toISOString() : null,
+          createdBy: command,
+          command,
+          instruction,
+          sizeBytes,
+          sizeLabel: formatImageSize(sizeBytes),
+          isLarge: sizeBytes >= 50 * 1024 * 1024,
+          comment: String(h.Comment || '')
+        };
+      })
+    : [];
+
+  return {
+    id: String(info.Id || imageId),
+    shortId: String(info.Id || imageId).replace(/^sha256:/, '').slice(0, 12),
+    repoTags: Array.isArray(info.RepoTags) ? info.RepoTags : [],
+    created: info.Created || null,
+    sizeBytes: Number(info.Size || 0),
+    sizeLabel: formatImageSize(Number(info.Size || 0)),
+    architecture: String(info.Architecture || '—'),
+    os: String(info.Os || '—'),
+    dockerVersion: String(info.DockerVersion || '—'),
+    author: String(info.Author || '—'),
+    workingDir: String(cfg.WorkingDir || '—'),
+    user: String(cfg.User || 'root'),
+    env: maskEnvList(cfg.Env || []),
+    exposedPorts,
+    cmd: Array.isArray(cfg.Cmd) ? cfg.Cmd : cfg.Cmd ? [String(cfg.Cmd)] : [],
+    entrypoint: Array.isArray(cfg.Entrypoint)
+      ? cfg.Entrypoint
+      : cfg.Entrypoint
+        ? [String(cfg.Entrypoint)]
+        : [],
+    volumes,
+    labels: cfg.Labels || {},
+    layers,
+    history
+  };
+}
+
+export async function fetchDockerSystemDf(hostRecord, timeoutMs = 10000) {
+  const { body } = await dockerRequest(hostRecord, {
+    method: 'GET',
+    path: '/system/df',
+    timeoutMs
+  });
+  const df = JSON.parse(body || '{}');
+
+  const images = Array.isArray(df.Images) ? df.Images : [];
+  const containers = Array.isArray(df.Containers) ? df.Containers : [];
+  const volumes = Array.isArray(df.Volumes) ? df.Volumes : [];
+  const buildCache = Array.isArray(df.BuildCache) ? df.BuildCache : [];
+
+  const imgSize = images.reduce((s, i) => s + Number(i.Size || 0), 0);
+  const imgActive = images.filter((i) => Number(i.Containers || 0) > 0).length;
+  const imgReclaimable = images
+    .filter((i) => Number(i.Containers || 0) === 0)
+    .reduce((s, i) => s + Number(i.Size || 0), 0);
+
+  const ctrSize = containers.reduce((s, c) => s + Number(c.SizeRw || 0), 0);
+  const ctrActive = containers.filter((c) => c.State === 'running').length;
+
+  const volSize = volumes.reduce((s, v) => s + Number(v.UsageData?.Size || 0), 0);
+  const volActive = volumes.filter((v) => Number(v.UsageData?.RefCount || 0) > 0).length;
+
+  const bcSize = buildCache.reduce((s, b) => s + Number(b.Size || 0), 0);
+  const bcReclaimable = buildCache
+    .filter((b) => !b.InUse)
+    .reduce((s, b) => s + Number(b.Size || 0), 0);
+
+  return {
+    images: {
+      total: images.length,
+      active: imgActive,
+      sizeLabel: formatImageSize(imgSize),
+      reclaimableLabel: formatImageSize(imgReclaimable)
+    },
+    containers: {
+      total: containers.length,
+      active: ctrActive,
+      sizeLabel: formatImageSize(ctrSize)
+    },
+    volumes: {
+      total: volumes.length,
+      active: volActive,
+      sizeLabel: formatImageSize(volSize)
+    },
+    buildCache: {
+      total: buildCache.length,
+      sizeLabel: formatImageSize(bcSize),
+      reclaimableLabel: formatImageSize(bcReclaimable)
+    }
+  };
+}
+
+const SYSTEM_NETWORKS = new Set(['bridge', 'host', 'none']);
+
+export async function fetchDockerNetworks(hostRecord, timeoutMs = 5000) {
+  const [networksRes, containersRes] = await Promise.all([
+    dockerRequest(hostRecord, { method: 'GET', path: '/networks', timeoutMs }),
+    dockerRequest(hostRecord, { method: 'GET', path: '/containers/json?all=1', timeoutMs }).catch(
+      () => ({ body: '[]' })
+    )
+  ]);
+  const raw = JSON.parse(networksRes.body || '[]');
+  const rawContainers = JSON.parse(containersRes.body || '[]');
+
+  // Docker Engine API >= 1.41 omits Containers in GET /networks; cross-reference from /containers/json
+  const byNetId = new Map();
+  const byNetName = new Map();
+  for (const c of rawContainers) {
+    const cid = String(c.Id || '').slice(0, 12);
+    const cname = Array.isArray(c.Names) && c.Names[0] ? c.Names[0].replace(/^\//, '') : cid;
+    const cstate = String(c.State || 'exited').toLowerCase();
+    const nets = c.NetworkSettings?.Networks || {};
+    for (const [netName, netInfo] of Object.entries(nets)) {
+      const entry = {
+        id: cid,
+        name: cname,
+        state: cstate,
+        ipv4: String(netInfo?.IPAddress || '—') || '—',
+        mac: String(netInfo?.MacAddress || '—') || '—'
+      };
+      if (netInfo?.NetworkID) {
+        const list = byNetId.get(netInfo.NetworkID) || [];
+        list.push(entry);
+        byNetId.set(netInfo.NetworkID, list);
+      }
+      const nameList = byNetName.get(netName) || [];
+      nameList.push(entry);
+      byNetName.set(netName, nameList);
+    }
+  }
+
+  return raw.map((net) => {
+    const id = String(net.Id || '');
+    const shortId = id.slice(0, 12);
+    const name = String(net.Name || shortId);
+    const ipamCfg = Array.isArray(net.IPAM?.Config) && net.IPAM.Config[0] ? net.IPAM.Config[0] : {};
+
+    let containers = byNetId.get(id) || byNetName.get(name) || [];
+    if (containers.length === 0 && net.Containers && typeof net.Containers === 'object') {
+      containers = Object.entries(net.Containers).map(([cid, info]) => ({
+        id: cid.slice(0, 12),
+        name: String(info?.Name || cid.slice(0, 12)),
+        state: 'running',
+        ipv4: String(info?.IPv4Address || '').split('/')[0] || '—',
+        mac: String(info?.MacAddress || '—')
+      }));
+    }
+
+    return {
+      id,
+      shortId,
+      name,
+      driver: String(net.Driver || 'bridge'),
+      scope: String(net.Scope || 'local'),
+      subnet: String(ipamCfg.Subnet || '—'),
+      gateway: String(ipamCfg.Gateway || '—'),
+      internal: Boolean(net.Internal),
+      attachable: Boolean(net.Attachable),
+      created: net.Created || null,
+      isSystem: SYSTEM_NETWORKS.has(name),
+      containers,
+      containersCount: containers.length,
+      inUse: containers.length > 0
+    };
+  });
+}
+
+export async function inspectDockerNetwork(hostRecord, networkId, timeoutMs = 5000) {
+  const [netRes, containersRes] = await Promise.all([
+    dockerRequest(hostRecord, {
+      method: 'GET',
+      path: `/networks/${encodeURIComponent(networkId)}`,
+      timeoutMs
+    }),
+    dockerRequest(hostRecord, {
+      method: 'GET',
+      path: '/containers/json?all=1',
+      timeoutMs
+    }).catch(() => ({ body: '[]' }))
+  ]);
+  const net = JSON.parse(netRes.body || '{}');
+  const rawContainers = JSON.parse(containersRes.body || '[]');
+  const fullNetId = String(net.Id || networkId);
+  const netName = String(net.Name || '');
+
+  const merged = new Map();
+  const containersObj = net.Containers && typeof net.Containers === 'object' ? net.Containers : {};
+  for (const [cid, info] of Object.entries(containersObj)) {
+    const shortCid = cid.slice(0, 12);
+    merged.set(shortCid, {
+      id: shortCid,
+      fullId: cid,
+      name: String(info?.Name || shortCid),
+      state: 'running',
+      ipv4: String(info?.IPv4Address || '—'),
+      ipv6: String(info?.IPv6Address || '—'),
+      mac: String(info?.MacAddress || '—')
+    });
+  }
+
+  for (const c of rawContainers) {
+    const fullCid = String(c.Id || '');
+    const shortCid = fullCid.slice(0, 12);
+    const cname = Array.isArray(c.Names) && c.Names[0] ? c.Names[0].replace(/^\//, '') : shortCid;
+    const cstate = String(c.State || 'exited').toLowerCase();
+    const nets = c.NetworkSettings?.Networks || {};
+    for (const [nName, nInfo] of Object.entries(nets)) {
+      if (nInfo?.NetworkID === fullNetId || (netName && nName === netName)) {
+        if (!merged.has(shortCid)) {
+          merged.set(shortCid, {
+            id: shortCid,
+            fullId: fullCid,
+            name: cname,
+            state: cstate,
+            ipv4: String(nInfo?.IPAddress || '—') || '—',
+            ipv6: String(nInfo?.GlobalIPv6Address || '—') || '—',
+            mac: String(nInfo?.MacAddress || '—') || '—'
+          });
+        } else {
+          merged.get(shortCid).state = cstate;
+        }
+      }
+    }
+  }
+
+  return {
+    id: fullNetId,
+    shortId: fullNetId.slice(0, 12),
+    name: netName,
+    driver: String(net.Driver || 'bridge'),
+    scope: String(net.Scope || 'local'),
+    internal: Boolean(net.Internal),
+    attachable: Boolean(net.Attachable),
+    ingress: Boolean(net.Ingress),
+    enableIPv6: Boolean(net.EnableIPv6),
+    created: net.Created || null,
+    ipamDriver: String(net.IPAM?.Driver || 'default'),
+    ipamConfig: Array.isArray(net.IPAM?.Config) ? net.IPAM.Config : [],
+    options: net.Options || {},
+    labels: net.Labels || {},
+    containers: Array.from(merged.values())
+  };
+}
+
+export async function createDockerNetwork(hostRecord, payload, timeoutMs = 8000) {
+  const body = {
+    Name: payload.name,
+    Driver: payload.driver || 'bridge',
+    Internal: Boolean(payload.internal),
+    Attachable: payload.attachable !== false
+  };
+  if (payload.subnet && payload.subnet.trim()) {
+    const cfg = { Subnet: payload.subnet.trim() };
+    if (payload.gateway && payload.gateway.trim()) {
+      cfg.Gateway = payload.gateway.trim();
+    }
+    body.IPAM = { Driver: 'default', Config: [cfg] };
+  }
+
+  const res = await dockerRequest(hostRecord, {
+    method: 'POST',
+    path: '/networks/create',
+    body,
+    timeoutMs
+  });
+  const parsed = JSON.parse(res.body || '{}');
+  return { id: String(parsed.Id || ''), name: payload.name };
+}
+
+export async function removeDockerNetwork(hostRecord, networkId, timeoutMs = 8000) {
+  await dockerRequest(hostRecord, {
+    method: 'DELETE',
+    path: `/networks/${encodeURIComponent(networkId)}`,
+    timeoutMs
+  });
+  return { ok: true };
+}
+
+export async function pruneDockerNetworks(hostRecord, timeoutMs = 15000) {
+  const { body } = await dockerRequest(hostRecord, {
+    method: 'POST',
+    path: '/networks/prune',
+    timeoutMs
+  });
+  const parsed = JSON.parse(body || '{}');
+  const deleted = Array.isArray(parsed.NetworksDeleted) ? parsed.NetworksDeleted.length : 0;
+  return { deleted, networksDeleted: parsed.NetworksDeleted || [] };
+}
+
+export async function connectContainerToNetwork(hostRecord, networkId, containerId, timeoutMs = 8000) {
+  await dockerRequest(hostRecord, {
+    method: 'POST',
+    path: `/networks/${encodeURIComponent(networkId)}/connect`,
+    body: { Container: containerId },
+    timeoutMs
+  });
+  return { ok: true };
+}
+
+export async function disconnectContainerFromNetwork(hostRecord, networkId, containerId, timeoutMs = 8000) {
+  await dockerRequest(hostRecord, {
+    method: 'POST',
+    path: `/networks/${encodeURIComponent(networkId)}/disconnect`,
+    body: { Container: containerId, Force: true },
+    timeoutMs
+  });
+  return { ok: true };
+}

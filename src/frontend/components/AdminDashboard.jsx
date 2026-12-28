@@ -4,6 +4,7 @@ import { useI18n, LanguageSwitcher } from '../i18n/I18nContext.jsx';
 import { ThemeToggle } from '../theme/ThemeContext.jsx';
 import { ContainerInspector } from './ContainerInspector.jsx';
 import { TerminalDrawer } from './TerminalDrawer.jsx';
+import { useToast } from './ToastContext.jsx';
 import {
   ServerIcon,
   CubeIcon,
@@ -25,7 +26,9 @@ import {
   EyeIcon,
   WrenchIcon,
   TerminalIcon,
-  EditIcon
+  EditIcon,
+  LayersIcon,
+  NetworkIcon
 } from './Icons.jsx';
 
 function FieldLabel({ label, required = false, help }) {
@@ -76,6 +79,7 @@ function createStandaloneHostForm() {
 
 export function AdminDashboard({ user }) {
   const { t } = useI18n();
+  const toast = useToast();
   const isAdmin = user?.role === 'admin';
   const isAuditor = user?.role === 'auditor';
   const canOperate = isAdmin || user?.role === 'operator';
@@ -101,6 +105,46 @@ export function AdminDashboard({ user }) {
     loading: false
   });
   const [containers, setContainers] = useState([]);
+  const [images, setImages] = useState([]);
+  const [imageStats, setImageStats] = useState({
+    total: 0,
+    inUse: 0,
+    unused: 0,
+    totalSizeLabel: '0 MB'
+  });
+  const [imageSearch, setImageSearch] = useState('');
+  const [deleteImageTarget, setDeleteImageTarget] = useState(null);
+  const [pruningImages, setPruningImages] = useState(false);
+  const [imageNotice, setImageNotice] = useState('');
+  const [systemDf, setSystemDf] = useState(null);
+  const [inspectedImage, setInspectedImage] = useState({
+    id: '',
+    tab: 'overview',
+    details: null,
+    loading: false
+  });
+  const [expandedImageLayer, setExpandedImageLayer] = useState(null);
+  const [networks, setNetworks] = useState([]);
+  const [networkStats, setNetworkStats] = useState({ total: 0, inUse: 0, unused: 0 });
+  const [networkSearch, setNetworkSearch] = useState('');
+  const [showCreateNetworkForm, setShowCreateNetworkForm] = useState(false);
+  const [newNetworkForm, setNewNetworkForm] = useState({
+    name: '',
+    driver: 'bridge',
+    subnet: '',
+    gateway: '',
+    internal: false,
+    attachable: true
+  });
+  const [deleteNetworkTarget, setDeleteNetworkTarget] = useState(null);
+  const [pruningNetworks, setPruningNetworks] = useState(false);
+  const [networkNotice, setNetworkNotice] = useState('');
+  const [inspectedNetwork, setInspectedNetwork] = useState({
+    id: '',
+    details: null,
+    loading: false
+  });
+  const [assignContainerId, setAssignContainerId] = useState('');
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
@@ -115,6 +159,9 @@ export function AdminDashboard({ user }) {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (error) toast.error(error);
+  }, [error, toast]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [deleteHostTarget, setDeleteHostTarget] = useState(null);
@@ -183,16 +230,42 @@ export function AdminDashboard({ user }) {
       const activeHost = fetchedHosts.find((h) => h.id === activeHostId);
       if (activeHost && activeHost.status === 'connected') {
         try {
-          const cRes = await api.getHostContainers(activeHost.id, { status: statusFilter, search });
+          const [cRes, imgRes, dfRes, netRes] = await Promise.all([
+            api.getHostContainers(activeHost.id, { status: statusFilter, search }),
+            api.getHostImages(activeHost.id, { search: imageSearch }).catch(() => ({
+              data: [],
+              stats: { total: 0, inUse: 0, unused: 0, totalSizeLabel: '0 MB' }
+            })),
+            api.getHostSystemDf(activeHost.id).catch(() => ({ data: null })),
+            api.getHostNetworks(activeHost.id, { search: networkSearch }).catch(() => ({
+              data: [],
+              stats: { total: 0, inUse: 0, unused: 0 }
+            }))
+          ]);
           setContainers(cRes.data || []);
           setStats((prev) => ({ ...prev, ...(cRes.stats || { total: 0, running: 0, stopped: 0 }) }));
+          setImages(imgRes.data || []);
+          setImageStats(imgRes.stats || { total: 0, inUse: 0, unused: 0, totalSizeLabel: '0 MB' });
+          setSystemDf(dfRes.data || null);
+          setNetworks(netRes.data || []);
+          setNetworkStats(netRes.stats || { total: 0, inUse: 0, unused: 0 });
         } catch {
           setContainers([]);
           setStats((prev) => ({ ...prev, total: 0, running: 0, stopped: 0 }));
+          setImages([]);
+          setImageStats({ total: 0, inUse: 0, unused: 0, totalSizeLabel: '0 MB' });
+          setSystemDf(null);
+          setNetworks([]);
+          setNetworkStats({ total: 0, inUse: 0, unused: 0 });
         }
       } else {
         setContainers([]);
         setStats((prev) => ({ ...prev, total: 0, running: 0, stopped: 0 }));
+        setImages([]);
+        setImageStats({ total: 0, inUse: 0, unused: 0, totalSizeLabel: '0 MB' });
+        setSystemDf(null);
+        setNetworks([]);
+        setNetworkStats({ total: 0, inUse: 0, unused: 0 });
       }
       const fetchedJobs = jobsRes.data || [];
       setJobs(fetchedJobs);
@@ -210,7 +283,7 @@ export function AdminDashboard({ user }) {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, search, selectedHostId]);
+  }, [statusFilter, search, imageSearch, networkSearch, selectedHostId]);
 
   useEffect(() => {
     loadData();
@@ -287,6 +360,7 @@ export function AdminDashboard({ user }) {
       });
       setNewHostForm(createStandaloneHostForm());
       setHostTestResult(null);
+      toast.success('Host Docker registrado correctamente');
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -299,8 +373,10 @@ export function AdminDashboard({ user }) {
     try {
       const res = await api.testHost({ host: newHostForm.host });
       setHostTestResult({ ok: true, metrics: res.data });
+      toast.success('Conexión verificada con Docker Engine');
     } catch (err) {
       setHostTestResult({ ok: false, error: err.message });
+      toast.error(err.message);
     } finally {
       setTestingHost(false);
     }
@@ -309,6 +385,7 @@ export function AdminDashboard({ user }) {
   async function handleHostConnection(id, action) {
     try {
       await api.hostConnection(id, action);
+      toast.success(action === 'connect' ? 'Host conectado' : 'Host desconectado');
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -320,7 +397,173 @@ export function AdminDashboard({ user }) {
     try {
       await api.deleteHost(deleteHostTarget.id);
       setDeleteHostTarget(null);
+      toast.success('Host eliminado correctamente');
       await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleConfirmDeleteImage() {
+    if (!deleteImageTarget || !selectedHostId) return;
+    try {
+      await api.deleteHostImage(selectedHostId, deleteImageTarget.id, false);
+      setDeleteImageTarget(null);
+      toast.success('Imagen eliminada correctamente');
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handlePruneImages() {
+    if (!selectedHostId) return;
+    setPruningImages(true);
+    setImageNotice('');
+    try {
+      const res = await api.pruneHostImages(selectedHostId);
+      const r = res.data || {};
+      const msg = `${t('images.prunedMsg')} ${r.deleted || 0} (${r.reclaimedLabel || '0 B'})`;
+      setImageNotice(msg);
+      toast.success(msg);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPruningImages(false);
+    }
+  }
+
+  async function handleToggleInspectImage(img) {
+    if (!selectedHostId) return;
+    if (inspectedImage.id === img.id) {
+      setInspectedImage({ id: '', tab: 'overview', details: null, loading: false });
+      return;
+    }
+    setExpandedImageLayer(null);
+    setInspectedImage({ id: img.id, tab: 'overview', details: null, loading: true });
+    try {
+      const res = await api.inspectHostImage(selectedHostId, img.id);
+      setInspectedImage({
+        id: img.id,
+        tab: 'overview',
+        details: res.data || null,
+        loading: false
+      });
+    } catch (err) {
+      setError(err.message);
+      setInspectedImage({ id: '', tab: 'overview', details: null, loading: false });
+    }
+  }
+
+  async function handleCreateNetwork(e) {
+    e.preventDefault();
+    if (!selectedHostId) return;
+    try {
+      await api.createHostNetwork(selectedHostId, newNetworkForm);
+      setNewNetworkForm({
+        name: '',
+        driver: 'bridge',
+        subnet: '',
+        gateway: '',
+        internal: false,
+        attachable: true
+      });
+      setShowCreateNetworkForm(false);
+      toast.success(`Red "${newNetworkForm.name}" creada correctamente`);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleConfirmDeleteNetwork() {
+    if (!deleteNetworkTarget || !selectedHostId) return;
+    try {
+      await api.deleteHostNetwork(selectedHostId, deleteNetworkTarget.id);
+      setDeleteNetworkTarget(null);
+      toast.success('Red eliminada correctamente');
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handlePruneNetworks() {
+    if (!selectedHostId) return;
+    setPruningNetworks(true);
+    setNetworkNotice('');
+    try {
+      const res = await api.pruneHostNetworks(selectedHostId);
+      const msg = `${t('networks.prunedMsg')} ${res.data?.deleted || 0}`;
+      setNetworkNotice(msg);
+      toast.success(msg);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPruningNetworks(false);
+    }
+  }
+
+  async function handleToggleInspectNetwork(net) {
+    if (!selectedHostId) return;
+    if (inspectedNetwork.id === net.id) {
+      setInspectedNetwork({ id: '', details: null, loading: false });
+      return;
+    }
+    setInspectedNetwork({ id: net.id, details: null, loading: true });
+    try {
+      const res = await api.inspectHostNetwork(selectedHostId, net.id);
+      setInspectedNetwork({ id: net.id, details: res.data || null, loading: false });
+      setAssignContainerId('');
+    } catch (err) {
+      setError(err.message);
+      setInspectedNetwork({ id: '', details: null, loading: false });
+    }
+  }
+
+  function handleDuplicateNetwork(net) {
+    setNewNetworkForm({
+      name: `${net.name}-copy`,
+      driver: ['bridge', 'overlay', 'macvlan', 'ipvlan'].includes(net.driver)
+        ? net.driver
+        : 'bridge',
+      subnet: '',
+      gateway: '',
+      internal: Boolean(net.internal),
+      attachable: Boolean(net.attachable)
+    });
+    setShowCreateNetworkForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function handleConnectNetworkContainer(networkId) {
+    if (!selectedHostId || !assignContainerId) return;
+    try {
+      await api.connectHostNetworkContainer(selectedHostId, networkId, assignContainerId);
+      setAssignContainerId('');
+      toast.success('Contenedor asignado a la red');
+      const [inspectRes] = await Promise.all([
+        api.inspectHostNetwork(selectedHostId, networkId),
+        loadData()
+      ]);
+      setInspectedNetwork({ id: networkId, details: inspectRes.data || null, loading: false });
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleDisconnectNetworkContainer(networkId, containerId) {
+    if (!selectedHostId) return;
+    try {
+      await api.disconnectHostNetworkContainer(selectedHostId, networkId, containerId);
+      toast.success('Contenedor desconectado de la red');
+      const [inspectRes] = await Promise.all([
+        api.inspectHostNetwork(selectedHostId, networkId),
+        loadData()
+      ]);
+      setInspectedNetwork({ id: networkId, details: inspectRes.data || null, loading: false });
     } catch (err) {
       setError(err.message);
     }
@@ -330,6 +573,7 @@ export function AdminDashboard({ user }) {
     if (!selectedHostId) return;
     try {
       await api.hostContainerAction(selectedHostId, id, action);
+      toast.success(`Acción "${action}" ejecutada correctamente`);
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -589,6 +833,36 @@ export function AdminDashboard({ user }) {
             <span>{t('nav.containers')}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('images');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'images'
+              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+              }`}
+          >
+            <LayersIcon className="w-4 h-4" />
+            <span>{t('nav.images')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('networks');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'networks'
+              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+              }`}
+          >
+            <NetworkIcon className="w-4 h-4" />
+            <span>{t('nav.networks')}</span>
+          </button>
+
           {isAdmin && (
             <button
               type="button"
@@ -675,22 +949,30 @@ export function AdminDashboard({ user }) {
       ? t('hosts.title')
       : activeTab === 'containers'
         ? t('containers.title')
-        : activeTab === 'users'
-          ? t('users.title')
-          : activeTab === 'tools'
-            ? t('tools.title')
-            : t('settings.title');
+        : activeTab === 'images'
+          ? t('images.title')
+          : activeTab === 'networks'
+            ? t('networks.title')
+            : activeTab === 'users'
+              ? t('users.title')
+              : activeTab === 'tools'
+                ? t('tools.title')
+                : t('settings.title');
 
   const headerSubtitle =
     activeTab === 'hosts'
       ? t('hosts.subtitle')
       : activeTab === 'containers'
         ? t('containers.subtitle')
-        : activeTab === 'users'
-          ? t('users.subtitle')
-          : activeTab === 'tools'
-            ? t('tools.subtitle')
-            : t('settings.subtitle');
+        : activeTab === 'images'
+          ? t('images.subtitle')
+          : activeTab === 'networks'
+            ? t('networks.subtitle')
+            : activeTab === 'users'
+              ? t('users.subtitle')
+              : activeTab === 'tools'
+                ? t('tools.subtitle')
+                : t('settings.subtitle');
 
   return (
     <div className="min-h-screen flex bg-yellow-50/40 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
@@ -1617,6 +1899,1114 @@ export function AdminDashboard({ user }) {
                 </div>
               </section>
             </>
+          ) : activeTab === 'images' ? (
+            <>
+              <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    {t('images.total')}
+                  </p>
+                  <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    {imageStats.total}
+                  </p>
+                </div>
+                <div className="bg-yellow-400 rounded-2xl border border-yellow-300 p-4 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
+                    {t('images.inUse')}
+                  </p>
+                  <p className="text-2xl font-black text-slate-900 mt-1">{imageStats.inUse}</p>
+                </div>
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    {t('images.unused')}
+                  </p>
+                  <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    {imageStats.unused}
+                  </p>
+                </div>
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    {t('images.totalSize')}
+                  </p>
+                  <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    {imageStats.totalSizeLabel}
+                  </p>
+                </div>
+              </section>
+
+              {systemDf && (
+                <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs">
+                  <div className="flex items-center justify-between mb-2.5">
+                    <span className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                      docker system df
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 p-3 border border-slate-100 dark:border-slate-700/60">
+                      <p className="text-slate-500 dark:text-slate-400 font-semibold">
+                        Imágenes ({systemDf.images.total} · {systemDf.images.active} activas)
+                      </p>
+                      <p className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">
+                        {systemDf.images.sizeLabel}
+                      </p>
+                      <p className="text-[11px] text-amber-600 dark:text-yellow-400 font-mono">
+                        Recuperable: {systemDf.images.reclaimableLabel}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 p-3 border border-slate-100 dark:border-slate-700/60">
+                      <p className="text-slate-500 dark:text-slate-400 font-semibold">
+                        Contenedores ({systemDf.containers.total} · {systemDf.containers.active} activos)
+                      </p>
+                      <p className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">
+                        {systemDf.containers.sizeLabel}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 p-3 border border-slate-100 dark:border-slate-700/60">
+                      <p className="text-slate-500 dark:text-slate-400 font-semibold">
+                        Volúmenes ({systemDf.volumes.total} · {systemDf.volumes.active} activos)
+                      </p>
+                      <p className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">
+                        {systemDf.volumes.sizeLabel}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 p-3 border border-slate-100 dark:border-slate-700/60">
+                      <p className="text-slate-500 dark:text-slate-400 font-semibold">
+                        Build Cache ({systemDf.buildCache.total})
+                      </p>
+                      <p className="text-sm font-black font-mono text-slate-900 dark:text-white mt-0.5">
+                        {systemDf.buildCache.sizeLabel}
+                      </p>
+                      <p className="text-[11px] text-amber-600 dark:text-yellow-400 font-mono">
+                        Recuperable: {systemDf.buildCache.reclaimableLabel}
+                      </p>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {imageNotice && (
+                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center justify-between">
+                  <span>{imageNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setImageNotice('')}
+                    className="underline cursor-pointer"
+                  >
+                    {t('common.close')}
+                  </button>
+                </div>
+              )}
+
+              <section className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <div className="relative flex-1">
+                  <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={imageSearch}
+                    onChange={(e) => setImageSearch(e.target.value)}
+                    placeholder={t('images.searchPlaceholder')}
+                    className="w-full rounded-xl border border-yellow-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  />
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={loadData}
+                    title="Refresh"
+                    className="px-3.5 py-2.5 rounded-xl border border-yellow-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-yellow-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshIcon className="w-4 h-4" />
+                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      disabled={pruningImages}
+                      onClick={handlePruneImages}
+                      className="px-4 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
+                    >
+                      <TrashIcon className="w-3.5 h-3.5" />
+                      {pruningImages ? t('images.pruningBtn') : t('images.pruneBtn')}
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-200 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                        <th className="px-4 py-3">{t('images.colRepo')}</th>
+                        <th className="px-4 py-3">{t('images.colTag')}</th>
+                        <th className="px-4 py-3">{t('images.colId')}</th>
+                        <th className="px-4 py-3">{t('images.colSize')}</th>
+                        <th className="px-4 py-3">{t('images.colStatus')}</th>
+                        <th className="px-4 py-3">{t('images.colCreated')}</th>
+                        <th className="px-4 py-3 text-right">{t('common.actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 text-sm">
+                      {images.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={7}
+                            className="px-5 py-8 text-center text-slate-500 dark:text-slate-400"
+                          >
+                            {t('images.empty')}
+                          </td>
+                        </tr>
+                      ) : (
+                        images.map((img) => {
+                          const isInspectedImg = inspectedImage.id === img.id;
+                          return (
+                            <React.Fragment key={img.id}>
+                              <tr className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/50 transition">
+                                <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                                  <div className="flex items-start gap-2">
+                                    <LayersIcon className="w-4 h-4 text-yellow-500 shrink-0 mt-0.5" />
+                                    <div className="min-w-0">
+                                      <span className="block truncate max-w-xs">
+                                        {img.dangling ? `<none> (${img.shortId})` : img.repository}
+                                      </span>
+                                      <span className="block font-mono text-[11px] font-normal text-slate-400 dark:text-slate-500 truncate max-w-xs">
+                                        sha256:{img.shortId}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3">
+                                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-xs">
+                                    {img.tag}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">
+                                  {img.shortId}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-slate-700 dark:text-slate-300">
+                                  {img.sizeLabel}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <div className="flex flex-col items-start gap-1">
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                                        img.inUse
+                                          ? 'bg-yellow-400 text-slate-900'
+                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      {img.inUse
+                                        ? `${t('images.inUse')} (${img.containersCount})`
+                                        : t('images.unused')}
+                                    </span>
+                                    {img.inUse &&
+                                      Array.isArray(img.containers) &&
+                                      img.containers.length > 0 && (
+                                        <div className="flex flex-wrap gap-1">
+                                          {img.containers.map((c, idx) => (
+                                            <span
+                                              key={`${img.id}-c-${idx}`}
+                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-700 dark:text-slate-300"
+                                            >
+                                              <span
+                                                className={`w-1.5 h-1.5 rounded-full ${
+                                                  c.state === 'running'
+                                                    ? 'bg-emerald-500'
+                                                    : 'bg-slate-400'
+                                                }`}
+                                              />
+                                              {c.name}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 font-mono">
+                                  {img.created ? new Date(img.created).toLocaleDateString() : '—'}
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleInspectImage(img)}
+                                      title={t('containers.inspect')}
+                                      aria-label={t('containers.inspect')}
+                                      className={`p-1 transition cursor-pointer ${
+                                        isInspectedImg
+                                          ? 'text-yellow-500'
+                                          : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400'
+                                      }`}
+                                    >
+                                      <EyeIcon className="w-4 h-4" />
+                                    </button>
+                                    {isAdmin && (
+                                      <button
+                                        type="button"
+                                        disabled={img.inUse}
+                                        onClick={() => setDeleteImageTarget(img)}
+                                        title={img.inUse ? t('images.inUse') : t('common.delete')}
+                                        aria-label={t('common.delete')}
+                                        className={`p-1 transition ${
+                                          img.inUse
+                                            ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
+                                            : 'text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 cursor-pointer'
+                                        }`}
+                                      >
+                                        <TrashIcon className="w-4 h-4" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                              {isInspectedImg && (
+                                <tr>
+                                  <td
+                                    colSpan={7}
+                                    className="p-4 bg-yellow-50/40 dark:bg-slate-950/60 border-t border-yellow-100 dark:border-slate-800"
+                                  >
+                                    {inspectedImage.loading ? (
+                                      <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
+                                        Inspeccionando imagen...
+                                      </p>
+                                    ) : inspectedImage.details ? (
+                                      <div className="space-y-4">
+                                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-yellow-200 dark:border-slate-800 pb-3">
+                                          <div className="flex items-center gap-1.5">
+                                            {[
+                                              { id: 'overview', label: 'Resumen' },
+                                              {
+                                                id: 'layers',
+                                                label: `Capas (${inspectedImage.details.history.length})`
+                                              },
+                                              {
+                                                id: 'digests',
+                                                label: `RootFS (${inspectedImage.details.layers.length})`
+                                              }
+                                            ].map((tabItem) => (
+                                              <button
+                                                key={tabItem.id}
+                                                type="button"
+                                                onClick={() =>
+                                                  setInspectedImage((prev) => ({
+                                                    ...prev,
+                                                    tab: tabItem.id
+                                                  }))
+                                                }
+                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                                                  inspectedImage.tab === tabItem.id
+                                                    ? 'bg-yellow-400 text-slate-900'
+                                                    : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-100 dark:hover:bg-slate-800'
+                                                }`}
+                                              >
+                                                {tabItem.label}
+                                              </button>
+                                            ))}
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setInspectedImage({
+                                                id: '',
+                                                tab: 'overview',
+                                                details: null,
+                                                loading: false
+                                              })
+                                            }
+                                            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                                          >
+                                            <CloseIcon className="w-4 h-4" />
+                                          </button>
+                                        </div>
+
+                                        {inspectedImage.tab === 'overview' && (
+                                          <div className="space-y-4">
+                                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                                              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                                <span className="text-[11px] uppercase font-bold text-slate-400 block">
+                                                  ID de la imagen
+                                                </span>
+                                                <span className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                                                  {inspectedImage.details.id}
+                                                </span>
+                                              </div>
+                                              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                                <span className="text-[11px] uppercase font-bold text-slate-400 block">
+                                                  Fecha de creación
+                                                </span>
+                                                <span className="font-mono text-slate-800 dark:text-slate-200">
+                                                  {inspectedImage.details.created
+                                                    ? new Date(
+                                                        inspectedImage.details.created
+                                                      ).toLocaleString()
+                                                    : '—'}
+                                                </span>
+                                              </div>
+                                              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                                <span className="text-[11px] uppercase font-bold text-slate-400 block">
+                                                  Tamaño / Arquitectura / SO
+                                                </span>
+                                                <span className="font-mono text-slate-800 dark:text-slate-200">
+                                                  {inspectedImage.details.sizeLabel} ·{' '}
+                                                  {inspectedImage.details.architecture} ·{' '}
+                                                  {inspectedImage.details.os}
+                                                </span>
+                                              </div>
+                                              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                                <span className="text-[11px] uppercase font-bold text-slate-400 block">
+                                                  Entrypoint
+                                                </span>
+                                                <span className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                                                  {inspectedImage.details.entrypoint.length > 0
+                                                    ? inspectedImage.details.entrypoint.join(' ')
+                                                    : '—'}
+                                                </span>
+                                              </div>
+                                              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                                <span className="text-[11px] uppercase font-bold text-slate-400 block">
+                                                  Comando de inicio (CMD)
+                                                </span>
+                                                <span className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                                                  {inspectedImage.details.cmd.length > 0
+                                                    ? inspectedImage.details.cmd.join(' ')
+                                                    : '—'}
+                                                </span>
+                                              </div>
+                                              <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                                <span className="text-[11px] uppercase font-bold text-slate-400 block">
+                                                  Puertos expuestos / Volúmenes
+                                                </span>
+                                                <span className="font-mono text-slate-800 dark:text-slate-200 block">
+                                                  Puertos:{' '}
+                                                  {inspectedImage.details.exposedPorts.length > 0
+                                                    ? inspectedImage.details.exposedPorts.join(', ')
+                                                    : '—'}
+                                                </span>
+                                                <span className="font-mono text-slate-600 dark:text-slate-400 block mt-0.5">
+                                                  Volúmenes:{' '}
+                                                  {inspectedImage.details.volumes.length > 0
+                                                    ? inspectedImage.details.volumes.join(', ')
+                                                    : '—'}
+                                                </span>
+                                              </div>
+                                            </div>
+
+                                            <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                              <span className="text-[11px] uppercase font-bold text-slate-400 block mb-2">
+                                                Variables de entorno ({inspectedImage.details.env.length})
+                                              </span>
+                                              {inspectedImage.details.env.length === 0 ? (
+                                                <p className="text-xs text-slate-400">—</p>
+                                              ) : (
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 font-mono text-[11px]">
+                                                  {inspectedImage.details.env.map((e, i) => (
+                                                    <div
+                                                      key={i}
+                                                      className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 break-all"
+                                                    >
+                                                      {e}
+                                                    </div>
+                                                  ))}
+                                                </div>
+                                              )}
+                                            </div>
+                                          </div>
+                                        )}
+
+                                        {inspectedImage.tab === 'layers' && (
+                                          <div className="space-y-3">
+                                            {/* Layer Legend */}
+                                            <div className="rounded-xl bg-yellow-50/70 dark:bg-slate-900 border border-yellow-200 dark:border-slate-800 p-3.5 space-y-2 text-xs">
+                                              <p className="font-bold text-slate-800 dark:text-yellow-300">
+                                                {t('inspector.layerLegendTitle')}
+                                              </p>
+                                              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                                                <div>
+                                                  <span className="inline-block px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-700 dark:text-sky-300 font-mono font-bold mr-1.5">
+                                                    RUN
+                                                  </span>
+                                                  {t('inspector.legendRun')}
+                                                </div>
+                                                <div>
+                                                  <span className="inline-block px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-700 dark:text-violet-300 font-mono font-bold mr-1.5">
+                                                    COPY / ADD
+                                                  </span>
+                                                  {t('inspector.legendCopy')}
+                                                </div>
+                                                <div>
+                                                  <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono font-bold mr-1.5">
+                                                    ENV / WORKDIR
+                                                  </span>
+                                                  {t('inspector.legendEnv')}
+                                                </div>
+                                                <div>
+                                                  <span className="inline-block px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-mono font-bold mr-1.5">
+                                                    CMD / ENTRYPOINT
+                                                  </span>
+                                                  {t('inspector.legendCmd')}
+                                                </div>
+                                                <div className="md:col-span-2">
+                                                  <span className="inline-block px-1.5 py-0.5 rounded bg-red-500/20 text-red-600 dark:text-red-300 font-bold mr-1.5">
+                                                    Large
+                                                  </span>
+                                                  {t('inspector.legendLarge')}
+                                                </div>
+                                              </div>
+                                            </div>
+
+                                            {/* Visual Layer Stack */}
+                                            <div className="rounded-xl bg-white dark:bg-slate-900 border border-yellow-100 dark:border-slate-800 p-3.5 space-y-2">
+                                              <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                                                {t('inspector.layerStackTitle')}
+                                              </p>
+                                              <div className="space-y-1.5 max-h-96 overflow-y-auto pr-1">
+                                                {(() => {
+                                                  const maxBytes = Math.max(
+                                                    1,
+                                                    ...inspectedImage.details.history.map(
+                                                      (h) => h.sizeBytes || 0
+                                                    )
+                                                  );
+                                                  return inspectedImage.details.history.map(
+                                                    (layer, idx) => {
+                                                      const layerIdx = layer.index || idx + 1;
+                                                      const isOpen =
+                                                        expandedImageLayer === layerIdx;
+                                                      const pct =
+                                                        layer.sizeBytes > 0
+                                                          ? Math.max(
+                                                              8,
+                                                              Math.round(
+                                                                (layer.sizeBytes / maxBytes) * 100
+                                                              )
+                                                            )
+                                                          : 12;
+                                                      const barColor =
+                                                        layer.instruction === 'RUN'
+                                                          ? 'bg-sky-500'
+                                                          : layer.instruction === 'COPY' ||
+                                                              layer.instruction === 'ADD'
+                                                            ? 'bg-violet-500'
+                                                            : layer.instruction === 'CMD' ||
+                                                                layer.instruction === 'ENTRYPOINT'
+                                                              ? 'bg-amber-500'
+                                                              : 'bg-emerald-500';
+
+                                                      return (
+                                                        <div
+                                                          key={layerIdx}
+                                                          className="rounded-xl border border-slate-100 dark:border-slate-800 overflow-hidden"
+                                                        >
+                                                          <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                              setExpandedImageLayer(
+                                                                isOpen ? null : layerIdx
+                                                              )
+                                                            }
+                                                            className="w-full px-3 py-2 bg-slate-50/70 dark:bg-slate-800/50 hover:bg-yellow-50/60 dark:hover:bg-slate-800 flex items-center gap-3 text-xs cursor-pointer transition"
+                                                          >
+                                                            <span className="text-slate-400 font-mono w-7 text-left shrink-0">
+                                                              #{layerIdx}
+                                                            </span>
+                                                            <div className="flex-1 h-6 rounded-md bg-slate-200/70 dark:bg-slate-900 overflow-hidden relative">
+                                                              <div
+                                                                className={`h-full ${barColor} rounded-md flex items-center px-2 text-[11px] font-mono font-bold text-white whitespace-nowrap`}
+                                                                style={{ width: `${pct}%` }}
+                                                              >
+                                                                {layer.sizeLabel} ·{' '}
+                                                                {layer.instruction || 'LAYER'}
+                                                              </div>
+                                                            </div>
+                                                            <span className="font-mono text-slate-600 dark:text-slate-300 w-20 text-right shrink-0">
+                                                              {layer.sizeLabel}
+                                                            </span>
+                                                            <span
+                                                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold w-14 text-center shrink-0 ${
+                                                                layer.isLarge
+                                                                  ? 'bg-red-500/20 text-red-600 dark:text-red-300'
+                                                                  : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                                              }`}
+                                                            >
+                                                              {layer.isLarge ? 'Large' : 'Normal'}
+                                                            </span>
+                                                          </button>
+                                                          {isOpen && (
+                                                            <div className="px-3.5 py-2.5 bg-slate-950 text-slate-200 font-mono text-[11px] space-y-1">
+                                                              <p className="break-all leading-relaxed">
+                                                                {layer.command ||
+                                                                  layer.createdBy ||
+                                                                  '—'}
+                                                              </p>
+                                                              {layer.created && (
+                                                                <p className="text-[10px] text-slate-400">
+                                                                  {new Date(
+                                                                    layer.created
+                                                                  ).toLocaleString()}
+                                                                </p>
+                                                              )}
+                                                            </div>
+                                                          )}
+                                                        </div>
+                                                      );
+                                                    }
+                                                  );
+                                                })()}
+                                              </div>
+                                            </div>
+                                          </div>
+                                        )}
+
+                                        {inspectedImage.tab === 'digests' && (
+                                          <div className="space-y-1.5 max-h-80 overflow-y-auto font-mono text-[11px]">
+                                            {inspectedImage.details.layers.length === 0 ? (
+                                              <p className="text-xs text-slate-400">—</p>
+                                            ) : (
+                                              inspectedImage.details.layers.map((layer, i) => (
+                                                <div
+                                                  key={layer}
+                                                  className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-2 text-slate-700 dark:text-slate-300 break-all"
+                                                >
+                                                  <span className="text-yellow-600 dark:text-yellow-400 font-bold mr-2">
+                                                    #{i + 1}
+                                                  </span>
+                                                  {layer}
+                                                </div>
+                                              ))
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ) : null}
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          ) : activeTab === 'networks' ? (
+            <>
+              <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    {t('networks.total')}
+                  </p>
+                  <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    {networkStats.total}
+                  </p>
+                </div>
+                <div className="bg-yellow-400 rounded-2xl border border-yellow-300 p-4 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-800">
+                    {t('networks.inUse')}
+                  </p>
+                  <p className="text-2xl font-black text-slate-900 mt-1">{networkStats.inUse}</p>
+                </div>
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    {t('networks.unused')}
+                  </p>
+                  <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    {networkStats.unused}
+                  </p>
+                </div>
+              </section>
+
+              {networkNotice && (
+                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-4 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center justify-between">
+                  <span>{networkNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setNetworkNotice('')}
+                    className="underline cursor-pointer"
+                  >
+                    {t('common.close')}
+                  </button>
+                </div>
+              )}
+
+              <section className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <div className="relative flex-1">
+                  <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={networkSearch}
+                    onChange={(e) => setNetworkSearch(e.target.value)}
+                    placeholder={t('networks.searchPlaceholder')}
+                    className="w-full rounded-xl border border-yellow-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                  />
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={loadData}
+                    title="Refresh"
+                    className="px-3.5 py-2.5 rounded-xl border border-yellow-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-yellow-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshIcon className="w-4 h-4" />
+                  </button>
+                  {isAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setShowCreateNetworkForm((prev) => !prev)}
+                        className="px-4 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      >
+                        <PlusIcon className="w-3.5 h-3.5" />
+                        {t('networks.newBtn')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pruningNetworks}
+                        onClick={handlePruneNetworks}
+                        className="px-4 py-2.5 rounded-xl border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-yellow-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <TrashIcon className="w-3.5 h-3.5" />
+                        {pruningNetworks ? t('networks.pruningBtn') : t('networks.pruneBtn')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </section>
+
+              {isAdmin && showCreateNetworkForm && (
+                <section className="w-full bg-white dark:bg-slate-900 rounded-2xl border border-yellow-300 dark:border-slate-700 p-5 shadow-xs">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white inline-flex items-center gap-2">
+                      <NetworkIcon className="w-4 h-4 text-yellow-500" />
+                      {t('networks.createTitle')}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateNetworkForm(false)}
+                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                    >
+                      <CloseIcon className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <form onSubmit={handleCreateNetwork} className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-1">
+                          {t('networks.fieldName')} <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={2}
+                          value={newNetworkForm.name}
+                          onChange={(e) =>
+                            setNewNetworkForm({ ...newNetworkForm, name: e.target.value })
+                          }
+                          placeholder="app-network"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-1">
+                          {t('networks.fieldDriver')}
+                        </label>
+                        <select
+                          value={newNetworkForm.driver}
+                          onChange={(e) =>
+                            setNewNetworkForm({ ...newNetworkForm, driver: e.target.value })
+                          }
+                          className={selectClass}
+                        >
+                          <option value="bridge">bridge</option>
+                          <option value="overlay">overlay</option>
+                          <option value="macvlan">macvlan</option>
+                          <option value="ipvlan">ipvlan</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-1">
+                          {t('networks.fieldSubnet')}
+                        </label>
+                        <input
+                          type="text"
+                          value={newNetworkForm.subnet}
+                          onChange={(e) =>
+                            setNewNetworkForm({ ...newNetworkForm, subnet: e.target.value })
+                          }
+                          placeholder="172.25.0.0/16"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-1">
+                          {t('networks.fieldGateway')}
+                        </label>
+                        <input
+                          type="text"
+                          value={newNetworkForm.gateway}
+                          onChange={(e) =>
+                            setNewNetworkForm({ ...newNetworkForm, gateway: e.target.value })
+                          }
+                          placeholder="172.25.0.1"
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-yellow-100 dark:border-slate-800">
+                      <div className="flex flex-wrap items-center gap-4 text-xs text-slate-700 dark:text-slate-300">
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newNetworkForm.internal}
+                            onChange={(e) =>
+                              setNewNetworkForm({ ...newNetworkForm, internal: e.target.checked })
+                            }
+                            className="rounded accent-yellow-400"
+                          />
+                          {t('networks.fieldInternal')}
+                        </label>
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newNetworkForm.attachable}
+                            onChange={(e) =>
+                              setNewNetworkForm({ ...newNetworkForm, attachable: e.target.checked })
+                            }
+                            className="rounded accent-yellow-400"
+                          />
+                          {t('networks.fieldAttachable')}
+                        </label>
+                      </div>
+                      <button
+                        type="submit"
+                        className="px-5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold shadow-xs cursor-pointer"
+                      >
+                        {t('networks.createBtn')}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              )}
+
+              <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-200 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                        <th className="px-4 py-3">{t('networks.colName')}</th>
+                        <th className="px-4 py-3">{t('networks.colDriver')}</th>
+                        <th className="px-4 py-3">{t('networks.colScope')}</th>
+                        <th className="px-4 py-3">{t('networks.colSubnet')}</th>
+                        <th className="px-4 py-3">{t('networks.colContainers')}</th>
+                        <th className="px-4 py-3 text-right">{t('common.actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 text-sm">
+                      {networks.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="px-5 py-8 text-center text-slate-500 dark:text-slate-400"
+                          >
+                            {t('networks.empty')}
+                          </td>
+                        </tr>
+                      ) : (
+                        networks.map((net) => {
+                          const isInspectedNet = inspectedNetwork.id === net.id;
+                          return (
+                            <React.Fragment key={net.id}>
+                              <tr className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/50 transition">
+                                <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                                  <div className="flex items-start gap-2">
+                                    <NetworkIcon className="w-4 h-4 text-yellow-500 shrink-0 mt-0.5" />
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-2">
+                                        <span className="truncate max-w-xs">{net.name}</span>
+                                        {net.isSystem && (
+                                          <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                            {t('networks.systemTag')}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="block font-mono text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                                        {net.shortId}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3">
+                                  <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-xs">
+                                    {net.driver}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">
+                                  {net.scope}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-slate-700 dark:text-slate-300">
+                                  <span className="block">{net.subnet}</span>
+                                  {net.gateway !== '—' && (
+                                    <span className="block text-[11px] text-slate-400">
+                                      GW: {net.gateway}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3">
+                                  <div className="flex flex-col items-start gap-1">
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                                        net.inUse
+                                          ? 'bg-yellow-400 text-slate-900'
+                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      {net.inUse
+                                        ? `${t('networks.inUse')} (${net.containersCount})`
+                                        : t('networks.unused')}
+                                    </span>
+                                    {net.inUse && net.containers.length > 0 && (
+                                      <div className="flex flex-wrap gap-1">
+                                        {net.containers.map((c) => (
+                                          <span
+                                            key={c.id}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-700 dark:text-slate-300"
+                                          >
+                                            {c.name}
+                                            {c.ipv4 !== '—' && (
+                                              <span className="text-slate-400">({c.ipv4})</span>
+                                            )}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleInspectNetwork(net)}
+                                      title={t('containers.inspect')}
+                                      aria-label={t('containers.inspect')}
+                                      className={`p-1 transition cursor-pointer ${
+                                        isInspectedNet
+                                          ? 'text-yellow-500'
+                                          : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400'
+                                      }`}
+                                    >
+                                      <EyeIcon className="w-4 h-4" />
+                                    </button>
+                                    {isAdmin && (
+                                      <button
+                                        type="button"
+                                        disabled={net.isSystem || net.inUse}
+                                        onClick={() => setDeleteNetworkTarget(net)}
+                                        title={
+                                          net.isSystem
+                                            ? t('networks.systemTag')
+                                            : net.inUse
+                                              ? t('networks.inUse')
+                                              : t('common.delete')
+                                        }
+                                        aria-label={t('common.delete')}
+                                        className={`p-1 transition ${
+                                          net.isSystem || net.inUse
+                                            ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed'
+                                            : 'text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 cursor-pointer'
+                                        }`}
+                                      >
+                                        <TrashIcon className="w-4 h-4" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                              {isInspectedNet && (
+                                <tr>
+                                  <td
+                                    colSpan={6}
+                                    className="p-4 bg-yellow-50/40 dark:bg-slate-950/60 border-t border-yellow-100 dark:border-slate-800"
+                                  >
+                                    {inspectedNetwork.loading ? (
+                                      <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
+                                        Inspeccionando red...
+                                      </p>
+                                    ) : inspectedNetwork.details ? (
+                                      <div className="space-y-3 text-xs">
+                                        <div className="flex items-center justify-between">
+                                          <span className="font-bold text-slate-800 dark:text-white">
+                                            {inspectedNetwork.details.name}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setInspectedNetwork({
+                                                id: '',
+                                                details: null,
+                                                loading: false
+                                              })
+                                            }
+                                            className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                                          >
+                                            <CloseIcon className="w-4 h-4" />
+                                          </button>
+                                        </div>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                                          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                            <span className="text-[11px] uppercase font-bold text-slate-400 block">
+                                              ID
+                                            </span>
+                                            <span className="font-mono text-slate-800 dark:text-slate-200 break-all">
+                                              {inspectedNetwork.details.id}
+                                            </span>
+                                          </div>
+                                          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                            <span className="text-[11px] uppercase font-bold text-slate-400 block">
+                                              Driver / Scope / IPAM
+                                            </span>
+                                            <span className="font-mono text-slate-800 dark:text-slate-200">
+                                              {inspectedNetwork.details.driver} ·{' '}
+                                              {inspectedNetwork.details.scope} ·{' '}
+                                              {inspectedNetwork.details.ipamDriver}
+                                            </span>
+                                          </div>
+                                          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                            <span className="text-[11px] uppercase font-bold text-slate-400 block">
+                                              Flags
+                                            </span>
+                                            <span className="font-mono text-slate-800 dark:text-slate-200">
+                                              Internal: {inspectedNetwork.details.internal ? 'Yes' : 'No'} ·
+                                              Attachable:{' '}
+                                              {inspectedNetwork.details.attachable ? 'Yes' : 'No'} · IPv6:{' '}
+                                              {inspectedNetwork.details.enableIPv6 ? 'Yes' : 'No'}
+                                            </span>
+                                          </div>
+                                          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3">
+                                            <span className="text-[11px] uppercase font-bold text-slate-400 block">
+                                              Creada
+                                            </span>
+                                            <span className="font-mono text-slate-800 dark:text-slate-200">
+                                              {inspectedNetwork.details.created
+                                                ? new Date(
+                                                    inspectedNetwork.details.created
+                                                  ).toLocaleString()
+                                                : '—'}
+                                            </span>
+                                          </div>
+                                        </div>
+                                        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 space-y-3">
+                                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                            <span className="text-[11px] uppercase font-bold text-slate-400">
+                                              Contenedores conectados (
+                                              {inspectedNetwork.details.containers.length})
+                                            </span>
+                                            {isAdmin && (
+                                              <div className="flex items-center gap-2">
+                                                <select
+                                                  value={assignContainerId}
+                                                  onChange={(e) =>
+                                                    setAssignContainerId(e.target.value)
+                                                  }
+                                                  className="rounded-lg border border-yellow-300 dark:border-slate-700 bg-yellow-50/30 dark:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                                                >
+                                                  <option value="">
+                                                    Seleccionar contenedor...
+                                                  </option>
+                                                  {containers
+                                                    .filter(
+                                                      (c) =>
+                                                        !inspectedNetwork.details.containers.some(
+                                                          (nc) => nc.name === c.name
+                                                        )
+                                                    )
+                                                    .map((c) => (
+                                                      <option key={c.id} value={c.id}>
+                                                        {c.name} ({c.status})
+                                                      </option>
+                                                    ))}
+                                                </select>
+                                                <button
+                                                  type="button"
+                                                  disabled={!assignContainerId}
+                                                  onClick={() =>
+                                                    handleConnectNetworkContainer(
+                                                      inspectedNetwork.details.id
+                                                    )
+                                                  }
+                                                  className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                                >
+                                                  <LinkIcon className="w-3.5 h-3.5" />
+                                                  Asignar
+                                                </button>
+                                              </div>
+                                            )}
+                                          </div>
+                                          {inspectedNetwork.details.containers.length === 0 ? (
+                                            <p className="text-xs text-slate-400">
+                                              Sin contenedores conectados en esta red.
+                                            </p>
+                                          ) : (
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 font-mono text-[11px]">
+                                              {inspectedNetwork.details.containers.map((c) => (
+                                                <div
+                                                  key={c.id}
+                                                  className="rounded-lg bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 flex items-center justify-between gap-2"
+                                                >
+                                                  <div className="min-w-0 space-y-0.5">
+                                                    <div className="flex items-center gap-2">
+                                                      <span
+                                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                                          c.state === 'running'
+                                                            ? 'bg-emerald-500'
+                                                            : 'bg-slate-400'
+                                                        }`}
+                                                      />
+                                                      <span className="font-bold text-slate-800 dark:text-slate-200 truncate leading-snug">
+                                                        {c.name}
+                                                      </span>
+                                                    </div>
+                                                    <span className="text-slate-500 dark:text-slate-400 text-[11px] block leading-snug pl-3.5">
+                                                      {c.ipv4 && c.ipv4 !== '—'
+                                                        ? `${c.ipv4}${c.mac && c.mac !== '—' ? ` · ${c.mac}` : ''}`
+                                                        : c.state === 'running'
+                                                          ? 'Sin IP asignada'
+                                                          : 'Contenedor detenido (sin IP activa)'}
+                                                    </span>
+                                                  </div>
+                                                  {isAdmin && (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        handleDisconnectNetworkContainer(
+                                                          inspectedNetwork.details.id,
+                                                          c.name
+                                                        )
+                                                      }
+                                                      title="Desconectar de esta red"
+                                                      className="p-1 text-amber-600 dark:text-yellow-400 hover:text-red-500 dark:hover:text-red-400 transition cursor-pointer shrink-0"
+                                                    >
+                                                      <UnlinkIcon className="w-3.5 h-3.5" />
+                                                    </button>
+                                                  )}
+                                                </div>
+                                              ))}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    ) : null}
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
           ) : activeTab === 'users' ? (
             <>
               <section className="space-y-3 md:hidden">
@@ -2151,6 +3541,74 @@ export function AdminDashboard({ user }) {
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Network Modal */}
+      {deleteNetworkTarget && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+            <h3 className="font-bold text-slate-900 dark:text-white text-lg">
+              {t('networks.deleteTitle')}
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              {t('networks.deleteConfirm')}{' '}
+              <span className="font-bold font-mono text-slate-900 dark:text-white">
+                {deleteNetworkTarget.name}
+              </span>
+              ?
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteNetworkTarget(null)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteNetwork}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer"
+              >
+                {t('common.delete')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Image Modal */}
+      {deleteImageTarget && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+            <h3 className="font-bold text-slate-900 dark:text-white text-lg">
+              {t('images.deleteTitle')}
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              {t('images.deleteConfirm')}{' '}
+              <span className="font-bold font-mono text-slate-900 dark:text-white">
+                {deleteImageTarget.repository}:{deleteImageTarget.tag}
+              </span>
+              ?
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteImageTarget(null)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteImage}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer"
+              >
+                {t('common.delete')}
+              </button>
             </div>
           </div>
         </div>

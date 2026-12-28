@@ -3,6 +3,7 @@ import { api, setCsrfToken } from './api.js';
 import { useI18n } from './i18n/I18nContext.jsx';
 import { LoginView } from './components/LoginView.jsx';
 import { AdminDashboard } from './components/AdminDashboard.jsx';
+import { ToastProvider } from './components/ToastContext.jsx';
 
 export default function App() {
   const { t } = useI18n();
@@ -32,9 +33,9 @@ export default function App() {
     );
   }
 
-  if (!user) {
-    return <LoginView onAuthenticated={setUser} />;
-  }
-
-  return <AdminDashboard user={user} />;
+  return (
+    <ToastProvider>
+      {!user ? <LoginView onAuthenticated={setUser} /> : <AdminDashboard user={user} />}
+    </ToastProvider>
+  );
 }

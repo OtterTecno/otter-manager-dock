@@ -160,6 +160,66 @@ export const api = {
         body: JSON.stringify(payload)
       }
     ),
+  getHostImages: (hostId, params = {}) => {
+    const query = new URLSearchParams();
+    if (params.search) query.set('search', params.search);
+    const qs = query.toString();
+    return request(`/api/hosts/${encodeURIComponent(hostId)}/images${qs ? `?${qs}` : ''}`);
+  },
+  deleteHostImage: (hostId, imageId, force = false) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/images/${encodeURIComponent(imageId)}${force ? '?force=1' : ''}`,
+      { method: 'DELETE' }
+    ),
+  pruneHostImages: (hostId) =>
+    request(`/api/hosts/${encodeURIComponent(hostId)}/images/prune`, {
+      method: 'POST'
+    }),
+  inspectHostImage: (hostId, imageId) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/images/${encodeURIComponent(imageId)}/inspect`
+    ),
+  getHostSystemDf: (hostId) =>
+    request(`/api/hosts/${encodeURIComponent(hostId)}/system/df`),
+  getHostNetworks: (hostId, params = {}) => {
+    const query = new URLSearchParams();
+    if (params.search) query.set('search', params.search);
+    const qs = query.toString();
+    return request(`/api/hosts/${encodeURIComponent(hostId)}/networks${qs ? `?${qs}` : ''}`);
+  },
+  inspectHostNetwork: (hostId, networkId) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/networks/${encodeURIComponent(networkId)}/inspect`
+    ),
+  createHostNetwork: (hostId, payload) =>
+    request(`/api/hosts/${encodeURIComponent(hostId)}/networks`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  deleteHostNetwork: (hostId, networkId) =>
+    request(`/api/hosts/${encodeURIComponent(hostId)}/networks/${encodeURIComponent(networkId)}`, {
+      method: 'DELETE'
+    }),
+  pruneHostNetworks: (hostId) =>
+    request(`/api/hosts/${encodeURIComponent(hostId)}/networks/prune`, {
+      method: 'POST'
+    }),
+  connectHostNetworkContainer: (hostId, networkId, containerId) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/networks/${encodeURIComponent(networkId)}/connect`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ containerId })
+      }
+    ),
+  disconnectHostNetworkContainer: (hostId, networkId, containerId) =>
+    request(
+      `/api/hosts/${encodeURIComponent(hostId)}/networks/${encodeURIComponent(networkId)}/disconnect`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ containerId })
+      }
+    ),
   getJobs: () => request('/api/jobs'),
   updateJob: (id, payload) =>
     request(`/api/jobs/${encodeURIComponent(id)}`, {

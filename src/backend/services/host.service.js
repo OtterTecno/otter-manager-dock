@@ -10,7 +10,19 @@ import {
   execDockerContainerCommand,
   recreateDockerContainer,
   runDockerContainerAction,
-  removeDockerContainer
+  removeDockerContainer,
+  fetchDockerImages,
+  removeDockerImage,
+  pruneDockerImages,
+  inspectDockerImage,
+  fetchDockerSystemDf,
+  fetchDockerNetworks,
+  inspectDockerNetwork,
+  createDockerNetwork,
+  removeDockerNetwork,
+  pruneDockerNetworks,
+  connectContainerToNetwork,
+  disconnectContainerFromNetwork
 } from './docker-client.service.js';
 
 export class HostService {
@@ -147,6 +159,8 @@ export class HostService {
       );
     }
 
+    items.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+
     return {
       host,
       containers: items,
@@ -201,6 +215,147 @@ export class HostService {
     if (!host) return null;
     const result = await execDockerContainerCommand(host, containerId, { command, shell, user });
     return { host, result };
+  }
+
+  async listHostImages(hostId, { search } = {}) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+
+    const all = await fetchDockerImages(host);
+    const total = all.length;
+    const inUse = all.filter((i) => i.inUse).length;
+    const unused = total - inUse;
+    const totalBytes = all.reduce((acc, i) => acc + (i.sizeBytes || 0), 0);
+    const totalSizeLabel =
+      totalBytes >= 1024 ** 3
+        ? `${(totalBytes / 1024 ** 3).toFixed(2)} GB`
+        : `${(totalBytes / 1024 ** 2).toFixed(1)} MB`;
+
+    let items = all;
+    if (search) {
+      const q = search.toLowerCase();
+      items = items.filter(
+        (i) =>
+          i.repository.toLowerCase().includes(q) ||
+          i.tag.toLowerCase().includes(q) ||
+          i.shortId.toLowerCase().includes(q)
+      );
+    }
+
+    items.sort((a, b) => {
+      if (a.dangling !== b.dangling) return a.dangling ? 1 : -1;
+      const repoCmp = a.repository.localeCompare(b.repository, undefined, { sensitivity: 'base' });
+      if (repoCmp !== 0) return repoCmp;
+      return a.tag.localeCompare(b.tag, undefined, { sensitivity: 'base' });
+    });
+
+    return {
+      host,
+      images: items,
+      stats: { total, inUse, unused, totalSizeLabel }
+    };
+  }
+
+  async deleteHostImage(hostId, imageId, force = false) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    await removeDockerImage(host, imageId, force);
+    return { host, ok: true };
+  }
+
+  async pruneHostImages(hostId) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    const result = await pruneDockerImages(host);
+    return { host, result };
+  }
+
+  async inspectHostImage(hostId, imageId) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    const details = await inspectDockerImage(host, imageId);
+    return { host, details };
+  }
+
+  async getHostSystemDf(hostId) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    const df = await fetchDockerSystemDf(host);
+    return { host, df };
+  }
+
+  async listHostNetworks(hostId, { search } = {}) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    const all = await fetchDockerNetworks(host);
+    const total = all.length;
+    const inUse = all.filter((n) => n.inUse).length;
+    const unused = total - inUse;
+
+    let items = all;
+    if (search) {
+      const q = search.toLowerCase();
+      items = items.filter(
+        (n) =>
+          n.name.toLowerCase().includes(q) ||
+          n.driver.toLowerCase().includes(q) ||
+          n.subnet.toLowerCase().includes(q) ||
+          n.shortId.toLowerCase().includes(q)
+      );
+    }
+
+    items.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    for (const net of items) {
+      if (Array.isArray(net.containers)) {
+        net.containers.sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+        );
+      }
+    }
+
+    return { host, networks: items, stats: { total, inUse, unused } };
+  }
+
+  async inspectHostNetwork(hostId, networkId) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    const details = await inspectDockerNetwork(host, networkId);
+    return { host, details };
+  }
+
+  async createHostNetwork(hostId, payload) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    const created = await createDockerNetwork(host, payload);
+    return { host, created };
+  }
+
+  async deleteHostNetwork(hostId, networkId) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    await removeDockerNetwork(host, networkId);
+    return { host, ok: true };
+  }
+
+  async pruneHostNetworks(hostId) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    const result = await pruneDockerNetworks(host);
+    return { host, result };
+  }
+
+  async connectHostNetworkContainer(hostId, networkId, containerId) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    await connectContainerToNetwork(host, networkId, containerId);
+    return { host, ok: true };
+  }
+
+  async disconnectHostNetworkContainer(hostId, networkId, containerId) {
+    const host = await this.hostRepository.findById(hostId);
+    if (!host) return null;
+    await disconnectContainerFromNetwork(host, networkId, containerId);
+    return { host, ok: true };
   }
 
   async recreateHostContainer(hostId, containerId, payload) {

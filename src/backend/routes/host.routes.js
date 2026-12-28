@@ -343,4 +343,264 @@ export async function hostRoutes(fastify) {
     },
     controller.recreateContainer
   );
+
+  fastify.get(
+    '/:id/images',
+    {
+      preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' }
+          }
+        },
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            search: { type: 'string', maxLength: 100 }
+          }
+        }
+      }
+    },
+    controller.listImages
+  );
+
+  fastify.delete(
+    '/:id/images/:imageId',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'imageId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            imageId: { type: 'string', minLength: 3, maxLength: 128 }
+          }
+        },
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            force: { type: 'string', enum: ['0', '1', 'true', 'false'] }
+          }
+        }
+      }
+    },
+    controller.removeImage
+  );
+
+  fastify.post(
+    '/:id/images/prune',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' }
+          }
+        }
+      }
+    },
+    controller.pruneImages
+  );
+
+  fastify.get(
+    '/:id/images/:imageId/inspect',
+    {
+      preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'imageId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            imageId: { type: 'string', minLength: 3, maxLength: 128 }
+          }
+        }
+      }
+    },
+    controller.inspectImage
+  );
+
+  fastify.get(
+    '/:id/system/df',
+    {
+      preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' }
+          }
+        }
+      }
+    },
+    controller.systemDf
+  );
+
+  fastify.get(
+    '/:id/networks',
+    {
+      preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' }
+          }
+        },
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            search: { type: 'string', maxLength: 100 }
+          }
+        }
+      }
+    },
+    controller.listNetworks
+  );
+
+  fastify.get(
+    '/:id/networks/:networkId/inspect',
+    {
+      preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'networkId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            networkId: { type: 'string', minLength: 3, maxLength: 128 }
+          }
+        }
+      }
+    },
+    controller.inspectNetwork
+  );
+
+  fastify.post(
+    '/:id/networks',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' }
+          }
+        },
+        body: {
+          type: 'object',
+          required: ['name'],
+          additionalProperties: false,
+          properties: {
+            name: { type: 'string', minLength: 2, maxLength: 80, pattern: '^[a-zA-Z0-9._-]+$' },
+            driver: { type: 'string', enum: ['bridge', 'overlay', 'macvlan', 'ipvlan'] },
+            subnet: { type: 'string', maxLength: 64 },
+            gateway: { type: 'string', maxLength: 64 },
+            internal: { type: 'boolean' },
+            attachable: { type: 'boolean' }
+          }
+        }
+      }
+    },
+    controller.createNetwork
+  );
+
+  fastify.delete(
+    '/:id/networks/:networkId',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'networkId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            networkId: { type: 'string', minLength: 3, maxLength: 128 }
+          }
+        }
+      }
+    },
+    controller.removeNetwork
+  );
+
+  fastify.post(
+    '/:id/networks/prune',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' }
+          }
+        }
+      }
+    },
+    controller.pruneNetworks
+  );
+
+  fastify.post(
+    '/:id/networks/:networkId/connect',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'networkId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            networkId: { type: 'string', minLength: 3, maxLength: 128 }
+          }
+        },
+        body: {
+          type: 'object',
+          required: ['containerId'],
+          additionalProperties: false,
+          properties: {
+            containerId: { type: 'string', minLength: 2, maxLength: 128 }
+          }
+        }
+      }
+    },
+    controller.connectNetworkContainer
+  );
+
+  fastify.post(
+    '/:id/networks/:networkId/disconnect',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'networkId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            networkId: { type: 'string', minLength: 3, maxLength: 128 }
+          }
+        },
+        body: {
+          type: 'object',
+          required: ['containerId'],
+          additionalProperties: false,
+          properties: {
+            containerId: { type: 'string', minLength: 2, maxLength: 128 }
+          }
+        }
+      }
+    },
+    controller.disconnectNetworkContainer
+  );
 }

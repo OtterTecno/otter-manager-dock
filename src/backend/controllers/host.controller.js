@@ -374,6 +374,327 @@ export function createHostController(hostService) {
         });
         return reply.code(502).send({ error: err.message });
       }
+    },
+
+    async listImages(request, reply) {
+      try {
+        const result = await hostService.listHostImages(request.params.id, request.query);
+        if (!result) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        let images = result.images;
+        if (request.user?.role === 'operator') {
+          const allowed = await request.server.groupService.getAllowedContainersForUser(
+            request.user.id
+          );
+          images = images.map((img) => {
+            const visibleContainers = (img.containers || []).filter((c) => allowed.has(c.name));
+            return {
+              ...img,
+              containers: visibleContainers,
+              containersCount: visibleContainers.length,
+              inUse: visibleContainers.length > 0
+            };
+          });
+        }
+        return reply.code(200).send({
+          host: result.host,
+          data: images,
+          stats: result.stats
+        });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async removeImage(request, reply) {
+      if (request.user?.role !== 'admin') {
+        return reply.code(403).send({ error: 'Solo el administrador puede eliminar imágenes' });
+      }
+      const { id, imageId } = request.params;
+      const force = request.query?.force === '1' || request.query?.force === 'true';
+      try {
+        const res = await hostService.deleteHostImage(id, imageId, force);
+        if (!res) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        const endpoint = `${res.host.protocol}://${res.host.host}${res.host.port ? `:${res.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'warn',
+          action: 'IMAGE_DELETE',
+          user: request.user?.email,
+          hostName: res.host.name,
+          endpoint,
+          message: `Imagen eliminada: ${imageId.slice(0, 19)}`
+        });
+        request.server.auditLogService?.writeAudit({
+          level: 'warn',
+          action: 'IMAGE_DELETE',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host ${res.host.name}: imagen eliminada ${imageId.slice(0, 19)}`
+        });
+        return reply.code(200).send({ ok: true });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async pruneImages(request, reply) {
+      if (request.user?.role !== 'admin') {
+        return reply.code(403).send({ error: 'Solo el administrador puede limpiar imágenes' });
+      }
+      const { id } = request.params;
+      try {
+        const res = await hostService.pruneHostImages(id);
+        if (!res) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        const endpoint = `${res.host.protocol}://${res.host.host}${res.host.port ? `:${res.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'warn',
+          action: 'IMAGE_PRUNE',
+          user: request.user?.email,
+          hostName: res.host.name,
+          endpoint,
+          message: `Limpieza de imágenes sin uso: ${res.result.deleted} eliminadas (${res.result.reclaimedLabel} liberados)`
+        });
+        request.server.auditLogService?.writeAudit({
+          level: 'warn',
+          action: 'IMAGE_PRUNE',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host ${res.host.name}: prune imágenes (${res.result.deleted} eliminadas, ${res.result.reclaimedLabel})`
+        });
+        return reply.code(200).send({ data: res.result });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async inspectImage(request, reply) {
+      try {
+        const res = await hostService.inspectHostImage(request.params.id, request.params.imageId);
+        if (!res) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        return reply.code(200).send({ data: res.details });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async systemDf(request, reply) {
+      try {
+        const res = await hostService.getHostSystemDf(request.params.id);
+        if (!res) {
+          return reply.code(404).send({ error: 'Host no encontrado' });
+        }
+        return reply.code(200).send({ data: res.df });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async listNetworks(request, reply) {
+      try {
+        const result = await hostService.listHostNetworks(request.params.id, request.query);
+        if (!result) return reply.code(404).send({ error: 'Host no encontrado' });
+        let networks = result.networks;
+        if (request.user?.role === 'operator') {
+          const allowed = await request.server.groupService.getAllowedContainersForUser(
+            request.user.id
+          );
+          networks = networks.map((net) => {
+            const visibleContainers = (net.containers || []).filter((c) => allowed.has(c.name));
+            return {
+              ...net,
+              containers: visibleContainers,
+              containersCount: visibleContainers.length,
+              inUse: visibleContainers.length > 0
+            };
+          });
+        }
+        return reply.code(200).send({
+          host: result.host,
+          data: networks,
+          stats: result.stats
+        });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async inspectNetwork(request, reply) {
+      try {
+        const res = await hostService.inspectHostNetwork(request.params.id, request.params.networkId);
+        if (!res) return reply.code(404).send({ error: 'Host no encontrado' });
+        let details = res.details;
+        if (request.user?.role === 'operator' && details) {
+          const allowed = await request.server.groupService.getAllowedContainersForUser(
+            request.user.id
+          );
+          details = {
+            ...details,
+            containers: (details.containers || []).filter((c) => allowed.has(c.name))
+          };
+        }
+        return reply.code(200).send({ data: details });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async createNetwork(request, reply) {
+      if (request.user?.role !== 'admin') {
+        return reply.code(403).send({ error: 'Solo el administrador puede crear redes' });
+      }
+      try {
+        const res = await hostService.createHostNetwork(request.params.id, request.body);
+        if (!res) return reply.code(404).send({ error: 'Host no encontrado' });
+        const endpoint = `${res.host.protocol}://${res.host.host}${res.host.port ? `:${res.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'info',
+          action: 'NETWORK_CREATE',
+          user: request.user?.email,
+          hostName: res.host.name,
+          endpoint,
+          message: `Red creada: ${res.created.name} (${request.body.driver || 'bridge'})`
+        });
+        request.server.auditLogService?.writeAudit({
+          level: 'info',
+          action: 'NETWORK_CREATE',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host ${res.host.name}: red creada ${res.created.name}`
+        });
+        return reply.code(201).send({ data: res.created });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async removeNetwork(request, reply) {
+      if (request.user?.role !== 'admin') {
+        return reply.code(403).send({ error: 'Solo el administrador puede eliminar redes' });
+      }
+      const { id, networkId } = request.params;
+      try {
+        const res = await hostService.deleteHostNetwork(id, networkId);
+        if (!res) return reply.code(404).send({ error: 'Host no encontrado' });
+        const endpoint = `${res.host.protocol}://${res.host.host}${res.host.port ? `:${res.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'warn',
+          action: 'NETWORK_DELETE',
+          user: request.user?.email,
+          hostName: res.host.name,
+          endpoint,
+          message: `Red eliminada: ${networkId.slice(0, 12)}`
+        });
+        request.server.auditLogService?.writeAudit({
+          level: 'warn',
+          action: 'NETWORK_DELETE',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host ${res.host.name}: red eliminada ${networkId.slice(0, 12)}`
+        });
+        return reply.code(200).send({ ok: true });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async pruneNetworks(request, reply) {
+      if (request.user?.role !== 'admin') {
+        return reply.code(403).send({ error: 'Solo el administrador puede limpiar redes' });
+      }
+      try {
+        const res = await hostService.pruneHostNetworks(request.params.id);
+        if (!res) return reply.code(404).send({ error: 'Host no encontrado' });
+        const endpoint = `${res.host.protocol}://${res.host.host}${res.host.port ? `:${res.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'warn',
+          action: 'NETWORK_PRUNE',
+          user: request.user?.email,
+          hostName: res.host.name,
+          endpoint,
+          message: `Limpieza de redes sin uso: ${res.result.deleted} eliminadas`
+        });
+        request.server.auditLogService?.writeAudit({
+          level: 'warn',
+          action: 'NETWORK_PRUNE',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host ${res.host.name}: prune redes (${res.result.deleted} eliminadas)`
+        });
+        return reply.code(200).send({ data: res.result });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async connectNetworkContainer(request, reply) {
+      if (request.user?.role !== 'admin') {
+        return reply.code(403).send({ error: 'Solo el administrador puede asignar contenedores a redes' });
+      }
+      const { id, networkId } = request.params;
+      const { containerId } = request.body;
+      try {
+        const res = await hostService.connectHostNetworkContainer(id, networkId, containerId);
+        if (!res) return reply.code(404).send({ error: 'Host no encontrado' });
+        const endpoint = `${res.host.protocol}://${res.host.host}${res.host.port ? `:${res.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'info',
+          action: 'NETWORK_CONNECT',
+          user: request.user?.email,
+          hostName: res.host.name,
+          endpoint,
+          containerId,
+          message: `Contenedor ${containerId.slice(0, 12)} conectado a red ${networkId.slice(0, 12)}`
+        });
+        request.server.auditLogService?.writeAudit({
+          level: 'info',
+          action: 'NETWORK_CONNECT',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host ${res.host.name}: contenedor ${containerId.slice(0, 12)} asignado a red ${networkId.slice(0, 12)}`
+        });
+        return reply.code(200).send({ ok: true });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    },
+
+    async disconnectNetworkContainer(request, reply) {
+      if (request.user?.role !== 'admin') {
+        return reply.code(403).send({ error: 'Solo el administrador puede desconectar contenedores de redes' });
+      }
+      const { id, networkId } = request.params;
+      const { containerId } = request.body;
+      try {
+        const res = await hostService.disconnectHostNetworkContainer(id, networkId, containerId);
+        if (!res) return reply.code(404).send({ error: 'Host no encontrado' });
+        const endpoint = `${res.host.protocol}://${res.host.host}${res.host.port ? `:${res.host.port}` : ''}`;
+        request.server.dockerLogService?.writeAction({
+          level: 'warn',
+          action: 'NETWORK_DISCONNECT',
+          user: request.user?.email,
+          hostName: res.host.name,
+          endpoint,
+          containerId,
+          message: `Contenedor ${containerId.slice(0, 12)} desconectado de red ${networkId.slice(0, 12)}`
+        });
+        request.server.auditLogService?.writeAudit({
+          level: 'warn',
+          action: 'NETWORK_DISCONNECT',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Host ${res.host.name}: contenedor ${containerId.slice(0, 12)} desconectado de red ${networkId.slice(0, 12)}`
+        });
+        return reply.code(200).send({ ok: true });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
     }
   };
 }
