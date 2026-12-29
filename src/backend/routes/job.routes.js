@@ -24,7 +24,8 @@ export async function jobRoutes(fastify) {
           additionalProperties: false,
           properties: {
             enabled: { type: 'boolean' },
-            intervalSeconds: { type: 'integer', minimum: 5, maximum: 86400 }
+            intervalSeconds: { type: 'integer', minimum: 5, maximum: 86400 },
+            scheduleTime: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }
           }
         }
       }

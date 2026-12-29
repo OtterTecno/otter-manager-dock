@@ -28,7 +28,8 @@ import {
   TerminalIcon,
   EditIcon,
   LayersIcon,
-  NetworkIcon
+  NetworkIcon,
+  DownloadIcon
 } from './Icons.jsx';
 
 function FieldLabel({ label, required = false, help }) {
@@ -90,6 +91,7 @@ export function AdminDashboard({ user }) {
   const [hostTime, setHostTime] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [jobIntervals, setJobIntervals] = useState({});
+  const [jobTimes, setJobTimes] = useState({});
   const [runningJobId, setRunningJobId] = useState('');
   const [logFiles, setLogFiles] = useState([]);
   const [logRetentionDays, setLogRetentionDays] = useState('7');
@@ -145,6 +147,19 @@ export function AdminDashboard({ user }) {
     loading: false
   });
   const [assignContainerId, setAssignContainerId] = useState('');
+  const [remoteHosts, setRemoteHosts] = useState([]);
+  const [newRemoteForm, setNewRemoteForm] = useState({
+    name: '',
+    agentUrl: 'http://192.168.1.50:4002',
+    agentToken: ''
+  });
+  const [createdRemoteInfo, setCreatedRemoteInfo] = useState(null);
+  const [testingRemoteId, setTestingRemoteId] = useState('');
+  const [nodeMode, setNodeMode] = useState({
+    masterModeEnabled: false,
+    agentModeEnabled: false,
+    agentToken: ''
+  });
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
@@ -202,18 +217,26 @@ export function AdminDashboard({ user }) {
     setLoading(true);
     setError('');
     try {
-      const [hostsRes, usersRes, groupsRes, jobsRes, logFilesRes] = await Promise.all([
+      const [hostsRes, usersRes, groupsRes, jobsRes, logFilesRes, remoteHostsRes, nodeModeRes] = await Promise.all([
         api.getHosts(),
         isAdmin ? api.getUsers() : Promise.resolve({ data: [] }),
         isAdmin ? api.getGroups() : Promise.resolve({ data: [] }),
         isAdmin ? api.getJobs() : Promise.resolve({ data: [] }),
-        isAdmin || isAuditor ? api.getLogFiles() : Promise.resolve({ data: [] })
+        isAdmin || isAuditor ? api.getLogFiles() : Promise.resolve({ data: [] }),
+        isAdmin || isAuditor ? api.getRemoteHosts().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        isAdmin || isAuditor
+          ? api.getNodeModeConfig().catch(() => ({ data: { masterModeEnabled: false, agentModeEnabled: false, agentToken: '' } }))
+          : Promise.resolve({ data: { masterModeEnabled: false, agentModeEnabled: false, agentToken: '' } })
       ]);
       const fetchedHosts = hostsRes.data || [];
       setHosts(fetchedHosts);
       setUsers(usersRes.data || []);
       setGroups(groupsRes.data || []);
       setLogFiles(logFilesRes.data || []);
+      setRemoteHosts(remoteHostsRes.data || []);
+      if (nodeModeRes?.data) {
+        setNodeMode(nodeModeRes.data);
+      }
       if (logFilesRes.retentionDays !== undefined) {
         setLogRetentionDays(String(logFilesRes.retentionDays));
       }
@@ -569,6 +592,59 @@ export function AdminDashboard({ user }) {
     }
   }
 
+  async function handleCreateRemoteHost(e) {
+    e.preventDefault();
+    try {
+      const res = await api.createRemoteHost(newRemoteForm);
+      setCreatedRemoteInfo(res.data || null);
+      setNewRemoteForm({ name: '', agentUrl: 'http://192.168.1.50:4002', agentToken: '' });
+      toast.success(`Host remoto "${res.data?.name}" registrado`);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleTestRemoteHost(id) {
+    setTestingRemoteId(id);
+    try {
+      const res = await api.testRemoteHost(id);
+      toast.success(`Agente "${res.data?.name}" conectado (Docker ${res.data?.metrics?.dockerVersion || ''})`);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+      await loadData();
+    } finally {
+      setTestingRemoteId('');
+    }
+  }
+
+  async function handleUpdateNodeMode(patch) {
+    try {
+      const res = await api.updateNodeModeConfig(patch);
+      if (res.data) {
+        setNodeMode(res.data);
+        if (!res.data.masterModeEnabled && activeTab === 'remote-hosts') {
+          setActiveTab('hosts');
+        }
+      }
+      toast.success('Configuración de modo de nodo actualizada');
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleDeleteRemoteHost(id) {
+    try {
+      await api.deleteRemoteHost(id);
+      toast.success('Host remoto eliminado');
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function handleAction(id, action) {
     if (!selectedHostId) return;
     try {
@@ -744,6 +820,31 @@ export function AdminDashboard({ user }) {
     }
   }
 
+  async function handleDownloadArchive(url, fallbackName) {
+    try {
+      const res = await fetch(url, { credentials: 'include' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'No se pudo descargar el archivo');
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const match = cd.match(/filename="([^"]+)"/);
+      const fileName = match ? match[1] : fallbackName;
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objUrl);
+      toast.success(`Descargado: ${fileName}`);
+    } catch (err) {
+      toast.error(err.message);
+    }
+  }
+
   async function handleToggleLogFile(file) {
     if (expandedLogFile.fileName === file.fileName) {
       setExpandedLogFile({ fileName: '', entries: [], loading: false });
@@ -914,6 +1015,28 @@ export function AdminDashboard({ user }) {
             </button>
           )}
 
+          {(isAdmin || isAuditor) && nodeMode.masterModeEnabled && (
+            <div className="pt-3 mt-3 border-t border-yellow-100 dark:border-slate-800 space-y-1">
+              <div className="px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                {t('nav.remoteSection')}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('remote-hosts');
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'remote-hosts'
+                  ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                  }`}
+              >
+                <ServerIcon className="w-4 h-4" />
+                <span>{t('nav.remoteHosts')}</span>
+              </button>
+            </div>
+          )}
+
           <div className="pt-3 mt-3 border-t border-yellow-100 dark:border-slate-800 space-y-1">
             <div className="px-3.5 py-1.5 text-slate-500 dark:text-slate-400 text-xs">
               Fastify v5 · ESM
@@ -957,7 +1080,9 @@ export function AdminDashboard({ user }) {
               ? t('users.title')
               : activeTab === 'tools'
                 ? t('tools.title')
-                : t('settings.title');
+                : activeTab === 'remote-hosts'
+                  ? t('nav.remoteHosts')
+                  : t('settings.title');
 
   const headerSubtitle =
     activeTab === 'hosts'
@@ -972,7 +1097,9 @@ export function AdminDashboard({ user }) {
               ? t('users.subtitle')
               : activeTab === 'tools'
                 ? t('tools.subtitle')
-                : t('settings.subtitle');
+                : activeTab === 'remote-hosts'
+                  ? 'Conecta servidores Docker remotos mediante el contenedor Otter Dock Agent'
+                  : t('settings.subtitle');
 
   return (
     <div className="min-h-screen flex bg-yellow-50/40 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
@@ -1646,15 +1773,6 @@ export function AdminDashboard({ user }) {
                             <PlayIcon className="w-4 h-4" />
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(c)}
-                          title={t('common.delete')}
-                          aria-label={t('common.delete')}
-                          className="p-1 text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 transition cursor-pointer"
-                        >
-                          <TrashIcon className="w-4 h-4" />
-                        </button>
                       </div>
                     </div>
                   ))
@@ -1849,15 +1967,6 @@ export function AdminDashboard({ user }) {
                                             <PlayIcon className="w-3.5 h-3.5" />
                                           </button>
                                         )}
-                                        <button
-                                          type="button"
-                                          onClick={() => setDeleteTarget(c)}
-                                          title={t('common.delete')}
-                                          aria-label={t('common.delete')}
-                                          className="p-1 text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300 transition cursor-pointer"
-                                        >
-                                          <TrashIcon className="w-4 h-4" />
-                                        </button>
                                       </>
                                     )}
                                   </div>
@@ -3197,8 +3306,297 @@ export function AdminDashboard({ user }) {
                 )}
               </section>
             </>
+          ) : activeTab === 'remote-hosts' ? (
+            <div className="space-y-4 w-full">
+              {isAdmin && (
+                <section className="w-full bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
+                  <div className="bg-yellow-400 px-6 py-4 flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-white/80 text-slate-900 flex items-center justify-center shrink-0">
+                      <ServerIcon className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900">
+                        Registrar Host Remoto (Otter Agent)
+                      </h3>
+                      <p className="text-xs font-medium text-slate-800/80">
+                        Despliega el contenedor agente en el servidor remoto y conéctalo con su URL y token.
+                      </p>
+                    </div>
+                  </div>
+                  <form onSubmit={handleCreateRemoteHost} className="p-5 space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-1">
+                          Nombre del servidor <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={2}
+                          value={newRemoteForm.name}
+                          onChange={(e) =>
+                            setNewRemoteForm({ ...newRemoteForm, name: e.target.value })
+                          }
+                          placeholder="srv-prod-01"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-1">
+                          URL del Agente <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="url"
+                          required
+                          value={newRemoteForm.agentUrl}
+                          onChange={(e) =>
+                            setNewRemoteForm({ ...newRemoteForm, agentUrl: e.target.value })
+                          }
+                          placeholder="http://192.168.1.50:4002"
+                          className={inputClass}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-1">
+                          Token (opcional, se genera automático)
+                        </label>
+                        <input
+                          type="text"
+                          value={newRemoteForm.agentToken}
+                          onChange={(e) =>
+                            setNewRemoteForm({ ...newRemoteForm, agentToken: e.target.value })
+                          }
+                          placeholder="Auto-generado (mín. 16 chars)"
+                          className={inputClass}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        className="px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold shadow-xs cursor-pointer"
+                      >
+                        Registrar Host Remoto
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              )}
+
+              {createdRemoteInfo?.generatedToken && (
+                <section className="w-full rounded-2xl bg-slate-950 text-slate-100 border border-yellow-400/50 p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-yellow-400">
+                      Comando Docker para desplegar el agente en "{createdRemoteInfo.name}" (copia el token ahora, solo se muestra una vez):
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setCreatedRemoteInfo(null)}
+                      className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      {t('common.close')}
+                    </button>
+                  </div>
+                  <pre className="rounded-xl bg-slate-900 border border-slate-800 p-3 font-mono text-[11px] text-emerald-300 overflow-x-auto select-all">
+{`docker build -t otter-dock-agent ./agent
+docker run -d --name otter-agent --restart unless-stopped \\
+  -p 4002:4002 \\
+  -e OTTER_AGENT_TOKEN=${createdRemoteInfo.generatedToken} \\
+  -v /var/run/docker.sock:/var/run/docker.sock \\
+  otter-dock-agent`}
+                  </pre>
+                </section>
+              )}
+
+              <section className="w-full space-y-3">
+                {remoteHosts.length === 0 ? (
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-yellow-300 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                    No hay hosts remotos registrados todavía.
+                  </div>
+                ) : (
+                  remoteHosts.map((rh) => (
+                    <div
+                      key={rh.id}
+                      className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-5 shadow-xs space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                              rh.status === 'connected'
+                                ? 'bg-yellow-400 text-slate-900'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            <ServerIcon className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-slate-900 dark:text-white truncate">
+                              {rh.name}
+                            </h4>
+                            <p className="font-mono text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {rh.agentUrl} · Token: {rh.tokenPreview}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                              rh.status === 'connected'
+                                ? 'bg-yellow-400 text-slate-900'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {rh.status === 'connected' ? 'Online' : 'Offline'}
+                          </span>
+                          {isAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={testingRemoteId === rh.id}
+                                onClick={() => handleTestRemoteHost(rh.id)}
+                                title="Probar conexión con agente"
+                                className="px-3 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                              >
+                                <LinkIcon className="w-3.5 h-3.5" />
+                                {testingRemoteId === rh.id ? 'Probando...' : 'Probar'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRemoteHost(rh.id)}
+                                title={t('common.delete')}
+                                className="p-1.5 text-red-500 hover:text-red-600 dark:text-red-400 cursor-pointer"
+                              >
+                                <TrashIcon className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      {rh.metrics && (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-2.5">
+                            <span className="text-[10px] uppercase text-slate-400 block">Docker</span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white">
+                              {rh.metrics.dockerVersion || '—'}
+                            </span>
+                          </div>
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-2.5">
+                            <span className="text-[10px] uppercase text-slate-400 block">CPU</span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white">
+                              {rh.metrics.cpus || 0}
+                            </span>
+                          </div>
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-2.5">
+                            <span className="text-[10px] uppercase text-slate-400 block">RAM</span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white">
+                              {rh.metrics.memTotal || '—'}
+                            </span>
+                          </div>
+                          <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-2.5">
+                            <span className="text-[10px] uppercase text-slate-400 block">
+                              Contenedores
+                            </span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-white">
+                              {rh.metrics.containersRunning || 0} / {rh.metrics.containersTotal || 0}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </section>
+            </div>
           ) : activeTab === 'settings' ? (
             <section className="w-full space-y-4">
+              {/* Node Mode: Master & Agent */}
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 shrink-0 rounded-xl bg-yellow-400 text-slate-900 flex items-center justify-center">
+                    <ServerIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-slate-900 dark:text-white">
+                      Modo de Nodo (Master / Agente)
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Activa el modo Master para administrar hosts remotos o el modo Agente para permitir que un Master se conecte a este servidor.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">
+                        Modo Master
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Habilita la sección Remotos para adicionar y gestionar hosts remotos.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdateNodeMode({ masterModeEnabled: !nodeMode.masterModeEnabled })
+                      }
+                      className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                        nodeMode.masterModeEnabled
+                          ? 'bg-yellow-400 text-slate-900'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {nodeMode.masterModeEnabled ? t('settings.active') : t('settings.inactive')}
+                    </button>
+                  </div>
+
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">
+                        Modo Agente
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Expone <code className="font-mono">/api/agent/health</code> protegido por token para que un Master se conecte.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdateNodeMode({ agentModeEnabled: !nodeMode.agentModeEnabled })
+                      }
+                      className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                        nodeMode.agentModeEnabled
+                          ? 'bg-yellow-400 text-slate-900'
+                          : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {nodeMode.agentModeEnabled ? t('settings.active') : t('settings.inactive')}
+                    </button>
+                  </div>
+                </div>
+
+                {nodeMode.agentModeEnabled && (
+                  <div className="rounded-xl bg-slate-950 text-slate-100 border border-yellow-400/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="text-[11px] uppercase font-bold text-yellow-400 block">
+                        Token de Agente (para registrar este nodo en un Master)
+                      </span>
+                      <code className="font-mono text-xs text-emerald-300 break-all select-all">
+                        {nodeMode.agentToken}
+                      </code>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateNodeMode({ regenerateToken: true })}
+                      className="shrink-0 px-3.5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                    >
+                      Regenerar Token
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {jobs.map((job) => (
                 <div
                   key={job.id}
@@ -3234,44 +3632,92 @@ export function AdminDashboard({ user }) {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                    <div className="sm:col-span-7">
-                      <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        {t('settings.intervalLabel')}
-                      </label>
-                      <input
-                        type="number"
-                        min={5}
-                        max={86400}
-                        value={jobIntervals[job.id] ?? String(job.intervalSeconds)}
-                        onChange={(e) =>
-                          setJobIntervals((prev) => ({ ...prev, [job.id]: e.target.value }))
-                        }
-                        className={inputClass}
-                      />
-                    </div>
-                    <div className="sm:col-span-5 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleSaveJobInterval(job.id)}
-                        className="flex-1 py-3 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
-                      >
-                        {t('settings.saveInterval')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={runningJobId === job.id}
-                        onClick={() => handleRunJobNow(job.id)}
-                        title={t('settings.runNow')}
-                        aria-label={t('settings.runNow')}
-                        className="px-3.5 py-3 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-                      >
-                        <RefreshIcon
-                          className={`w-4 h-4 ${runningJobId === job.id ? 'animate-spin' : ''}`}
+                  {job.id === 'job-log-rotation-compress' ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                      <div className="sm:col-span-7">
+                        <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                          Hora de ejecución diaria (HH:MM)
+                        </label>
+                        <input
+                          type="time"
+                          value={jobTimes[job.id] ?? job.scheduleTime ?? '00:00'}
+                          onChange={(e) =>
+                            setJobTimes((prev) => ({ ...prev, [job.id]: e.target.value }))
+                          }
+                          className={inputClass}
                         />
-                      </button>
+                      </div>
+                      <div className="sm:col-span-5 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const scheduleTime = jobTimes[job.id] ?? job.scheduleTime ?? '00:00';
+                              await api.updateJob(job.id, { scheduleTime });
+                              toast.success(`Horario guardado: ${scheduleTime}`);
+                              await loadData();
+                            } catch (err) {
+                              setError(err.message);
+                            }
+                          }}
+                          className="flex-1 py-3 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                        >
+                          {t('settings.saveInterval')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={runningJobId === job.id}
+                          onClick={() => handleRunJobNow(job.id)}
+                          title={t('settings.runNow')}
+                          aria-label={t('settings.runNow')}
+                          className="px-3.5 py-3 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshIcon
+                            className={`w-4 h-4 ${runningJobId === job.id ? 'animate-spin' : ''}`}
+                          />
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                      <div className="sm:col-span-7">
+                        <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                          {t('settings.intervalLabel')}
+                        </label>
+                        <input
+                          type="number"
+                          min={5}
+                          max={86400}
+                          value={jobIntervals[job.id] ?? String(job.intervalSeconds)}
+                          onChange={(e) =>
+                            setJobIntervals((prev) => ({ ...prev, [job.id]: e.target.value }))
+                          }
+                          className={inputClass}
+                        />
+                      </div>
+                      <div className="sm:col-span-5 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveJobInterval(job.id)}
+                          className="flex-1 py-3 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                        >
+                          {t('settings.saveInterval')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={runningJobId === job.id}
+                          onClick={() => handleRunJobNow(job.id)}
+                          title={t('settings.runNow')}
+                          aria-label={t('settings.runNow')}
+                          className="px-3.5 py-3 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshIcon
+                            className={`w-4 h-4 ${runningJobId === job.id ? 'animate-spin' : ''}`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="rounded-xl bg-yellow-50/70 dark:bg-slate-800/80 border border-yellow-100 dark:border-slate-700/70 p-3 text-xs space-y-1">
                     <div className="flex items-center justify-between gap-2">
@@ -3317,27 +3763,45 @@ export function AdminDashboard({ user }) {
                     </div>
                   </div>
 
-                  <div className="flex items-end gap-2">
-                    <div className="w-40">
-                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-                        {t('settings.retentionDaysLabel')}
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={365}
-                        value={logRetentionDays}
-                        onChange={(e) => setLogRetentionDays(e.target.value)}
-                        className="w-full rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50/20 dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                      />
-                    </div>
+                  <div className="flex flex-wrap items-end gap-2">
                     <button
                       type="button"
-                      onClick={handleSaveRetentionDays}
-                      className="px-4 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer h-[38px]"
+                      onClick={() =>
+                        handleDownloadArchive(
+                          '/api/logs/previous-day/download',
+                          'otter-logs-previous-day.tar.gz'
+                        )
+                      }
+                      title="Descargar logs del día anterior (.tar.gz)"
+                      className="px-3.5 py-2 rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50 dark:bg-slate-800 hover:bg-yellow-100 dark:hover:bg-slate-700 text-slate-800 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer h-[38px]"
                     >
-                      {t('settings.saveInterval')}
+                      <DownloadIcon className="w-3.5 h-3.5" />
+                      Día anterior (.tar.gz)
                     </button>
+                    {isAdmin && (
+                      <>
+                        <div className="w-40">
+                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            {t('settings.retentionDaysLabel')}
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={365}
+                            value={logRetentionDays}
+                            onChange={(e) => setLogRetentionDays(e.target.value)}
+                            className="w-full rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50/20 dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleSaveRetentionDays}
+                          className="px-4 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer h-[38px]"
+                        >
+                          {t('settings.saveInterval')}
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -3380,18 +3844,35 @@ export function AdminDashboard({ user }) {
                                     : `${file.sizeBytes} B`}
                                 </td>
                                 <td className="px-4 py-3 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleToggleLogFile(file)}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                                      isExpanded
-                                        ? 'bg-slate-900 dark:bg-yellow-400 text-white dark:text-slate-900'
-                                        : 'bg-yellow-400 hover:bg-yellow-500 text-slate-900'
-                                    }`}
-                                  >
-                                    <FileTextIcon className="w-3.5 h-3.5" />
-                                    {isExpanded ? t('common.close') : t('settings.viewLogsBtn')}
-                                  </button>
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleLogFile(file)}
+                                      title={isExpanded ? t('common.close') : t('settings.viewLogsBtn')}
+                                      aria-label={isExpanded ? t('common.close') : t('settings.viewLogsBtn')}
+                                      className={`p-1 transition cursor-pointer ${
+                                        isExpanded
+                                          ? 'text-yellow-500'
+                                          : 'text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400'
+                                      }`}
+                                    >
+                                      <FileTextIcon className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleDownloadArchive(
+                                          `/api/logs/files/${encodeURIComponent(file.fileName)}/download`,
+                                          `${file.fileName}.tar.gz`
+                                        )
+                                      }
+                                      title={`Descargar ${file.fileName}.tar.gz`}
+                                      aria-label={`Descargar ${file.fileName}.tar.gz`}
+                                      className="p-1 text-slate-500 dark:text-slate-400 hover:text-yellow-500 dark:hover:text-yellow-400 transition cursor-pointer"
+                                    >
+                                      <DownloadIcon className="w-4 h-4" />
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                               {isExpanded && (

@@ -244,5 +244,25 @@ export const api = {
     request('/api/logs/settings', {
       method: 'POST',
       body: JSON.stringify({ retentionDays })
+    }),
+  getRemoteHosts: () => request('/api/remote-hosts'),
+  createRemoteHost: (payload) =>
+    request('/api/remote-hosts', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  testRemoteHost: (id) =>
+    request(`/api/remote-hosts/${encodeURIComponent(id)}/test`, {
+      method: 'POST'
+    }),
+  deleteRemoteHost: (id) =>
+    request(`/api/remote-hosts/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+  getNodeModeConfig: () => request('/api/agent/config'),
+  updateNodeModeConfig: (payload) =>
+    request('/api/agent/config', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     })
 };

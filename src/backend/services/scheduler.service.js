@@ -1,13 +1,14 @@
 // ESM
-import { HOST_HEALTH_JOB_ID } from '../repositories/job.repository.js';
+import { HOST_HEALTH_JOB_ID, LOG_ROTATION_JOB_ID } from '../repositories/job.repository.js';
 import { fetchDockerHostInfo } from './docker-client.service.js';
 
 export class SchedulerService {
-  constructor({ jobRepository, hostRepository, healthLogService, cronLogService, logger, onHostsChecked }) {
+  constructor({ jobRepository, hostRepository, healthLogService, cronLogService, loggers = [], logger, onHostsChecked }) {
     this.jobRepository = jobRepository;
     this.hostRepository = hostRepository;
     this.healthLogService = healthLogService;
     this.cronLogService = cronLogService;
+    this.loggers = loggers;
     this.logger = logger;
     this.onHostsChecked = onHostsChecked;
     this.timers = new Map();
@@ -38,13 +39,55 @@ export class SchedulerService {
     const existing = this.timers.get(jobId);
     if (existing) {
       clearInterval(existing);
+      clearTimeout(existing);
       this.timers.delete(jobId);
     }
+  }
+
+  #scheduleMidnightTimer(job) {
+    this.#clearTimer(job.id);
+    if (!job.enabled) return;
+
+    const [hhStr, mmStr] = String(job.scheduleTime || '00:00').split(':');
+    const targetH = Number.isInteger(Number(hhStr)) ? Number(hhStr) : 0;
+    const targetM = Number.isInteger(Number(mmStr)) ? Number(mmStr) : 0;
+
+    const now = new Date();
+    const nextRun = new Date(now);
+    nextRun.setHours(targetH, targetM, 0, 0);
+    if (nextRun.getTime() <= now.getTime()) {
+      nextRun.setDate(nextRun.getDate() + 1);
+    }
+    const delayMs = Math.max(1000, nextRun.getTime() - now.getTime());
+
+    const timer = setTimeout(() => {
+      this.runJobNow(job.id, 'schedule')
+        .catch((err) => {
+          this.logger?.error({ err, jobId: job.id }, 'Midnight log rotation job failed');
+        })
+        .finally(async () => {
+          const latest = await this.jobRepository.findById(job.id);
+          if (latest?.enabled) {
+            this.#scheduleMidnightTimer(latest);
+          }
+        });
+    }, delayMs);
+
+    if (typeof timer.unref === 'function') {
+      timer.unref();
+    }
+
+    this.timers.set(job.id, timer);
   }
 
   #scheduleTimer(job) {
     this.#clearTimer(job.id);
     if (!job.enabled) return;
+
+    if (job.id === LOG_ROTATION_JOB_ID) {
+      this.#scheduleMidnightTimer(job);
+      return;
+    }
 
     const intervalMs = Math.max(5, Number(job.intervalSeconds || 30)) * 1000;
     const timer = setInterval(() => {
@@ -60,8 +103,12 @@ export class SchedulerService {
     this.timers.set(job.id, timer);
   }
 
-  async updateJob(id, { enabled, intervalSeconds }) {
-    const updated = await this.jobRepository.updateConfig(id, { enabled, intervalSeconds });
+  async updateJob(id, { enabled, intervalSeconds, scheduleTime }) {
+    const updated = await this.jobRepository.updateConfig(id, {
+      enabled,
+      intervalSeconds,
+      scheduleTime
+    });
     if (!updated) return null;
 
     if (updated.enabled) {
@@ -98,6 +145,29 @@ export class SchedulerService {
         if (this.onHostsChecked) {
           Promise.resolve(this.onHostsChecked()).catch(() => { });
         }
+        return updated;
+      }
+
+      if (id === LOG_ROTATION_JOB_ID) {
+        let compressedTotal = 0;
+        for (const l of this.loggers) {
+          if (typeof l.compressPastLogs === 'function') {
+            compressedTotal += l.compressPastLogs();
+          }
+        }
+        const message =
+          compressedTotal > 0
+            ? `${compressedTotal} archivo(s) de log comprimidos a .tar.gz`
+            : 'Sin logs pendientes de compresión';
+        const updated = await this.jobRepository.recordRun(id, { status: 'ok', message });
+        this.cronLogService?.writeExecution({
+          jobId: job.id,
+          jobName: job.name,
+          status: 'ok',
+          message,
+          durationMs: Date.now() - startedAt,
+          trigger
+        });
         return updated;
       }
 

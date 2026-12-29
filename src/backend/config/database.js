@@ -87,6 +87,17 @@ export function createDatabase(dbPath) {
       PRIMARY KEY (group_id, container_name),
       FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS remote_hosts (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      agent_url TEXT NOT NULL,
+      agent_token TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'disconnected' CHECK (status IN ('connected', 'disconnected')),
+      last_checked_at TEXT,
+      last_metrics TEXT,
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Safe migration: if existing users table CHECK constraint lacks 'auditor', rebuild it

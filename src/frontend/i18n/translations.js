@@ -39,6 +39,8 @@ export const translations = {
       users: 'Usuarios',
       tools: 'Archivos Log Docker',
       settings: 'Configuración',
+      remoteSection: 'Remotos',
+      remoteHosts: 'Hosts Remotos',
       openMenu: 'Abrir menú',
       closeMenu: 'Cerrar menú'
     },
@@ -370,6 +372,8 @@ export const translations = {
       users: 'Users',
       tools: 'Docker Log Files',
       settings: 'Settings',
+      remoteSection: 'Remote',
+      remoteHosts: 'Remote Hosts',
       openMenu: 'Open menu',
       closeMenu: 'Close menu'
     },

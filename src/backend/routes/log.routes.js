@@ -38,8 +38,8 @@ export async function logRoutes(fastify) {
           properties: {
             fileName: {
               type: 'string',
-              maxLength: 80,
-              pattern: '^[a-z0-9-]+-\\d{4}-\\d{2}-\\d{2}\\.log$'
+              maxLength: 96,
+              pattern: '^[a-z0-9-]+-\\d{4}-\\d{2}-\\d{2}\\.log(\\.tar\\.gz)?$'
             }
           }
         },
@@ -53,6 +53,35 @@ export async function logRoutes(fastify) {
       }
     },
     controller.readFile
+  );
+
+  fastify.get(
+    '/files/:fileName/download',
+    {
+      preHandler: [fastify.requireRoles(['admin', 'auditor'])],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['fileName'],
+          properties: {
+            fileName: {
+              type: 'string',
+              maxLength: 96,
+              pattern: '^[a-z0-9-]+-\\d{4}-\\d{2}-\\d{2}\\.log(\\.tar\\.gz)?$'
+            }
+          }
+        }
+      }
+    },
+    controller.downloadFile
+  );
+
+  fastify.get(
+    '/previous-day/download',
+    {
+      preHandler: [fastify.requireRoles(['admin', 'auditor'])]
+    },
+    controller.downloadPreviousDay
   );
 
   fastify.post(

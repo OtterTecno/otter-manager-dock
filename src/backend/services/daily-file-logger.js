@@ -1,6 +1,7 @@
 // ESM
 import fs from 'node:fs';
 import path from 'node:path';
+import { buildTarGz } from './tar-gz.util.js';
 
 const PREFIX_PATTERN = /^[a-z0-9-]+$/;
 
@@ -47,7 +48,8 @@ export class DailyFileLogger {
     this.logDir = path.resolve(logDir);
     this.prefix = prefix;
     this.getRetentionDaysFn = getRetentionDays || (() => 7);
-    this.filePattern = new RegExp(`^${prefix}-(\\d{4}-\\d{2}-\\d{2})\\.log$`);
+    this.filePattern = new RegExp(`^${prefix}-(\\d{4}-\\d{2}-\\d{2})\\.log(\\.tar\\.gz)?$`);
+    this.plainLogPattern = new RegExp(`^${prefix}-(\\d{4}-\\d{2}-\\d{2})\\.log$`);
 
     if (!fs.existsSync(this.logDir)) {
       fs.mkdirSync(this.logDir, { recursive: true });
@@ -103,6 +105,38 @@ export class DailyFileLogger {
 
   error(payload) {
     return this.write('error', payload);
+  }
+
+  /**
+   * Compresses all uncompressed `<prefix>-YYYY-MM-DD.log` files from previous days into `.log.tar.gz`
+   * and removes the original `.log` file.
+   */
+  compressPastLogs() {
+    const todayKey = formatDateKey(new Date());
+    const files = fs.readdirSync(this.logDir);
+    let compressedCount = 0;
+
+    for (const file of files) {
+      const safeName = path.basename(file);
+      const match = this.plainLogPattern.exec(safeName);
+      if (!match) continue;
+      if (match[1] >= todayKey) continue;
+
+      const srcPath = path.resolve(this.logDir, safeName);
+      const dstPath = path.resolve(this.logDir, `${safeName}.tar.gz`);
+      if (!srcPath.startsWith(this.logDir + path.sep) || !dstPath.startsWith(this.logDir + path.sep)) {
+        continue;
+      }
+
+      const content = fs.readFileSync(srcPath);
+      const archive = buildTarGz([{ name: safeName, content }]);
+      fs.writeFileSync(dstPath, archive);
+      fs.unlinkSync(srcPath);
+      compressedCount += 1;
+    }
+
+    this.pruneOldLogs();
+    return compressedCount;
   }
 
   pruneOldLogs() {

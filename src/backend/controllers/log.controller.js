@@ -1,4 +1,15 @@
 // ESM
+import fs from 'node:fs';
+import path from 'node:path';
+import { buildTarGz } from '../services/tar-gz.util.js';
+
+function getYesterdayDateStr() {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export function createLogController({ healthLogService, loggers = [] }) {
   return {
     async listHealthLogs(request, reply) {
@@ -37,6 +48,88 @@ export function createLogController({ healthLogService, loggers = [] }) {
       }
 
       return reply.code(404).send({ error: 'Archivo de log no encontrado' });
+    },
+
+    async downloadFile(request, reply) {
+      if (request.user?.role !== 'admin' && request.user?.role !== 'auditor') {
+        return reply.code(403).send({ error: 'Sin permisos para descargar logs' });
+      }
+      const { fileName } = request.params;
+      const safeName = path.basename(fileName);
+      const logDir = healthLogService.logDir;
+      const fullPath = path.join(logDir, safeName);
+
+      if (!fullPath.startsWith(logDir) || !fs.existsSync(fullPath)) {
+        return reply.code(404).send({ error: 'Archivo de log no encontrado' });
+      }
+
+      const content = fs.readFileSync(fullPath);
+      const isAlreadyTarGz = safeName.endsWith('.tar.gz');
+      const archive = isAlreadyTarGz ? content : buildTarGz([{ name: safeName, content }]);
+      const tarName = isAlreadyTarGz ? safeName : `${safeName}.tar.gz`;
+
+      request.server.auditLogService?.writeAudit({
+        level: 'info',
+        action: 'LOG_DOWNLOAD',
+        user: request.user?.email,
+        ip: request.ip,
+        message: `Descarga de log comprimido: ${tarName}`
+      });
+
+      return reply
+        .header('Content-Type', 'application/gzip')
+        .header('Content-Disposition', `attachment; filename="${tarName}"`)
+        .code(200)
+        .send(archive);
+    },
+
+    async downloadPreviousDay(request, reply) {
+      if (request.user?.role !== 'admin' && request.user?.role !== 'auditor') {
+        return reply.code(403).send({ error: 'Sin permisos para descargar logs' });
+      }
+      const yesterday = getYesterdayDateStr();
+      const logDir = healthLogService.logDir;
+      const matching = loggers
+        .flatMap((logger) => logger.listFiles())
+        .filter((f) => f.date === yesterday);
+
+      if (matching.length === 0) {
+        return reply
+          .code(404)
+          .send({ error: `No existen archivos de log para el día anterior (${yesterday})` });
+      }
+
+      const files = [];
+      for (const item of matching) {
+        const safeName = path.basename(item.fileName);
+        const fullPath = path.join(logDir, safeName);
+        if (fullPath.startsWith(logDir) && fs.existsSync(fullPath)) {
+          files.push({ name: safeName, content: fs.readFileSync(fullPath) });
+        }
+      }
+
+      if (files.length === 0) {
+        return reply
+          .code(404)
+          .send({ error: `No existen archivos de log para el día anterior (${yesterday})` });
+      }
+
+      const archive = buildTarGz(files);
+      const tarName = `otter-logs-${yesterday}.tar.gz`;
+
+      request.server.auditLogService?.writeAudit({
+        level: 'info',
+        action: 'LOG_DOWNLOAD_PREVIOUS_DAY',
+        user: request.user?.email,
+        ip: request.ip,
+        message: `Descarga de logs del día anterior (${yesterday}): ${files.length} archivo(s) en ${tarName}`
+      });
+
+      return reply
+        .header('Content-Type', 'application/gzip')
+        .header('Content-Disposition', `attachment; filename="${tarName}"`)
+        .code(200)
+        .send(archive);
     },
 
     async updateSettings(request, reply) {
