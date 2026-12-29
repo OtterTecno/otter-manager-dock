@@ -42,4 +42,21 @@ export class SettingsRepository extends BaseRepository {
       .run(RETENTION_DAYS_KEY, String(days), now);
     return days;
   }
+
+  get(key, defaultValue = null) {
+    const row = this.db.prepare('SELECT value FROM app_settings WHERE key = ?').get(String(key));
+    return row ? row.value : defaultValue;
+  }
+
+  set(key, value) {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+      )
+      .run(String(key), String(value), now);
+    return String(value);
+  }
 }
