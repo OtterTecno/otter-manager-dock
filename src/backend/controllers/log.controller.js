@@ -56,10 +56,16 @@ export function createLogController({ healthLogService, loggers = [] }) {
       }
       const { fileName } = request.params;
       const safeName = path.basename(fileName);
-      const logDir = healthLogService.logDir;
-      const fullPath = path.join(logDir, safeName);
+      let fullPath = '';
+      for (const logger of loggers) {
+        const candidate = path.join(logger.logDir, safeName);
+        if (candidate.startsWith(logger.logDir) && fs.existsSync(candidate)) {
+          fullPath = candidate;
+          break;
+        }
+      }
 
-      if (!fullPath.startsWith(logDir) || !fs.existsSync(fullPath)) {
+      if (!fullPath) {
         return reply.code(404).send({ error: 'Archivo de log no encontrado' });
       }
 

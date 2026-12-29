@@ -3,6 +3,7 @@ import { BaseRepository } from './base.repository.js';
 
 export const HOST_HEALTH_JOB_ID = 'job-host-health-check';
 export const LOG_ROTATION_JOB_ID = 'job-log-rotation-compress';
+export const CONTAINER_STATS_JOB_ID = 'job-container-stats-monitor';
 
 export class JobRepository extends BaseRepository {
   constructor(db) {
@@ -36,6 +37,14 @@ export class JobRepository extends BaseRepository {
           'Se ejecuta a las 00:00 para comprimir los logs rotativos de días anteriores en .tar.gz y aplicar la retención.',
         enabled: 1,
         intervalSeconds: 86400
+      },
+      {
+        id: CONTAINER_STATS_JOB_ID,
+        name: 'Monitoreo Docker (docker stats)',
+        description:
+          'Monitorea CPU, RAM, Red y Disco de los contenedores activos con docker stats y guarda el log en config/log/conteiner_log/.',
+        enabled: 0,
+        intervalSeconds: 60
       }
     ];
 

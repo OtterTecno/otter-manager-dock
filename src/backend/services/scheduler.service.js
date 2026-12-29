@@ -1,13 +1,31 @@
 // ESM
-import { HOST_HEALTH_JOB_ID, LOG_ROTATION_JOB_ID } from '../repositories/job.repository.js';
-import { fetchDockerHostInfo } from './docker-client.service.js';
+import {
+  HOST_HEALTH_JOB_ID,
+  LOG_ROTATION_JOB_ID,
+  CONTAINER_STATS_JOB_ID
+} from '../repositories/job.repository.js';
+import {
+  fetchDockerHostInfo,
+  fetchDockerContainers,
+  fetchDockerContainerStats
+} from './docker-client.service.js';
 
 export class SchedulerService {
-  constructor({ jobRepository, hostRepository, healthLogService, cronLogService, loggers = [], logger, onHostsChecked }) {
+  constructor({
+    jobRepository,
+    hostRepository,
+    healthLogService,
+    cronLogService,
+    containerStatsLogService,
+    loggers = [],
+    logger,
+    onHostsChecked
+  }) {
     this.jobRepository = jobRepository;
     this.hostRepository = hostRepository;
     this.healthLogService = healthLogService;
     this.cronLogService = cronLogService;
+    this.containerStatsLogService = containerStatsLogService;
     this.loggers = loggers;
     this.logger = logger;
     this.onHostsChecked = onHostsChecked;
@@ -171,6 +189,20 @@ export class SchedulerService {
         return updated;
       }
 
+      if (id === CONTAINER_STATS_JOB_ID) {
+        const message = await this.#runContainerStatsMonitor();
+        const updated = await this.jobRepository.recordRun(id, { status: 'ok', message });
+        this.cronLogService?.writeExecution({
+          jobId: job.id,
+          jobName: job.name,
+          status: 'ok',
+          message,
+          durationMs: Date.now() - startedAt,
+          trigger
+        });
+        return updated;
+      }
+
       const errorMsg = `Handler no implementado para ${id}`;
       this.cronLogService?.writeExecution({
         jobId: job.id,
@@ -201,6 +233,37 @@ export class SchedulerService {
     } finally {
       this.running.delete(id);
     }
+  }
+
+  async #runContainerStatsMonitor() {
+    const hosts = await this.hostRepository.findAll();
+    const connectedHosts = hosts.filter((h) => h.status === 'connected');
+    if (connectedHosts.length === 0) {
+      return 'Sin hosts conectados para monitorear';
+    }
+
+    let monitored = 0;
+    for (const host of connectedHosts) {
+      const containers = await fetchDockerContainers(host);
+      const running = containers.filter((c) => c.status === 'running');
+      for (const c of running) {
+        try {
+          const stats = await fetchDockerContainerStats(host, c.id);
+          this.containerStatsLogService?.writeSnapshot({
+            hostId: host.id,
+            hostName: host.name,
+            containerId: c.id,
+            containerName: c.name,
+            stats
+          });
+          monitored += 1;
+        } catch {
+          // Skip transient container stat errors
+        }
+      }
+    }
+
+    return `${monitored} contenedor(es) monitoreados (docker stats)`;
   }
 
   async #runHostHealthCheck() {
