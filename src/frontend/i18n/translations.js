@@ -34,6 +34,7 @@ export const translations = {
     nav: {
       hosts: 'Hosts Docker',
       containers: 'Contenedores',
+      monitor: 'Monitor (Stats)',
       images: 'Imágenes',
       networks: 'Redes',
       users: 'Usuarios',
@@ -367,6 +368,7 @@ export const translations = {
     nav: {
       hosts: 'Docker Hosts',
       containers: 'Containers',
+      monitor: 'Live Stats',
       images: 'Images',
       networks: 'Networks',
       users: 'Users',

@@ -2,7 +2,11 @@
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { SESSION_COOKIE_NAME } from './security.plugin.js';
-import { dockerRequest } from '../services/docker-client.service.js';
+import {
+  dockerRequest,
+  fetchDockerContainers,
+  openDockerContainerStatsStream
+} from '../services/docker-client.service.js';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
@@ -281,6 +285,126 @@ function getHostTimeSnapshot() {
   };
 }
 
+async function handleStatsUpgrade(fastify, req, socket, auth) {
+  const urlObj = new URL(req.url, 'http://localhost');
+  const hostId = urlObj.searchParams.get('hostId') || '';
+  if (!hostId) {
+    socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const hostRecord = await fastify.hostService.hostRepository.findById(hostId);
+  if (!hostRecord || (hostRecord.protocol !== 'unix' && hostRecord.protocol !== 'tcp')) {
+    socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const key = req.headers['sec-websocket-key'];
+  if (!key) {
+    socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const accept = crypto.createHash('sha1').update(`${key}${WS_GUID}`).digest('base64');
+  socket.write(
+    [
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+      '',
+      ''
+    ].join('\r\n')
+  );
+
+  const closers = [];
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    for (const closeFn of closers) {
+      try {
+        closeFn();
+      } catch {
+        // ignore
+      }
+    }
+    closers.length = 0;
+  };
+
+  socket.on('close', cleanup);
+  socket.on('error', cleanup);
+  socket.on('data', (buf) => {
+    if (!buf || buf.length === 0) return;
+    const opcode = buf[0] & 0x0f;
+    if (opcode === 0x08) {
+      cleanup();
+      socket.end();
+    } else if (opcode === 0x09 && socket.writable) {
+      socket.write(encodePongFrame());
+    }
+  });
+
+  try {
+    let containers = await fetchDockerContainers(hostRecord);
+    containers = containers.filter((c) => c.status === 'running');
+
+    if (auth.user.role === 'operator') {
+      const allowed = await fastify.groupService.getAllowedContainersForUser(auth.user.id);
+      containers = containers.filter((c) => allowed.has(c.name));
+    }
+
+    if (socket.writable) {
+      socket.write(
+        encodeTextFrame(
+          JSON.stringify({
+            type: 'stats:init',
+            containers: containers.map((c) => ({
+              id: c.id,
+              shortId: c.shortId,
+              name: c.name,
+              image: c.image
+            }))
+          })
+        )
+      );
+    }
+
+    for (const c of containers) {
+      if (closed) break;
+      const closeStream = openDockerContainerStatsStream(
+        hostRecord,
+        c.id,
+        (frame) => {
+          if (closed || !socket.writable) return;
+          socket.write(
+            encodeTextFrame(
+              JSON.stringify({
+                type: 'stats:frame',
+                container: {
+                  id: c.id,
+                  shortId: c.shortId,
+                  name: c.name,
+                  image: c.image,
+                  ...frame,
+                  timestamp: new Date().toISOString()
+                }
+              })
+            )
+          );
+        },
+        () => {}
+      );
+      closers.push(closeStream);
+    }
+  } catch {
+    cleanup();
+  }
+}
+
 export async function websocketPlugin(fastify) {
   const clients = new Set();
 
@@ -320,7 +444,11 @@ export async function websocketPlugin(fastify) {
 
   fastify.server.on('upgrade', async (req, socket) => {
     const pathname = (req.url || '').split('?')[0];
-    if (pathname !== '/api/ws/hosts' && pathname !== '/api/ws/exec') {
+    if (
+      pathname !== '/api/ws/hosts' &&
+      pathname !== '/api/ws/exec' &&
+      pathname !== '/api/ws/stats'
+    ) {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
@@ -343,6 +471,11 @@ export async function websocketPlugin(fastify) {
         return;
       }
       await handleExecUpgrade(fastify, req, socket, auth);
+      return;
+    }
+
+    if (pathname === '/api/ws/stats') {
+      await handleStatsUpgrade(fastify, req, socket, auth);
       return;
     }
 

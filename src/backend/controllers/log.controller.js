@@ -153,6 +153,29 @@ export function createLogController({ healthLogService, loggers = [] }) {
       return reply.code(200).send({
         data: { retentionDays }
       });
+    },
+
+    async getStatsTolerance(_request, reply) {
+      const statsLogger = loggers.find((l) => typeof l.getTolerances === 'function');
+      const data = statsLogger
+        ? statsLogger.getTolerances()
+        : { cpuPercent: 5, memoryMb: 10, networkKb: 100 };
+      return reply.code(200).send({ data });
+    },
+
+    async updateStatsTolerance(request, reply) {
+      const statsLogger = loggers.find((l) => typeof l.setTolerances === 'function');
+      const data = statsLogger
+        ? statsLogger.setTolerances(request.body || {})
+        : { cpuPercent: 5, memoryMb: 10, networkKb: 100 };
+      request.server.auditLogService?.writeAudit({
+        level: 'info',
+        action: 'CONFIG_STATS_TOLERANCE',
+        user: request.user?.email,
+        ip: request.ip,
+        message: `Tolerancias docker stats actualizadas: CPU >= ${data.cpuPercent}%, RAM >= ${data.memoryMb} MB, Red >= ${data.networkKb} KB`
+      });
+      return reply.code(200).send({ data });
     }
   };
 }

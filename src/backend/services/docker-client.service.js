@@ -508,12 +508,118 @@ export async function fetchDockerContainerStats(hostRecord, containerId, timeout
   return {
     cpuPercent,
     memoryPercent: memPercent,
+    memoryUsedMb: Number((Math.max(0, memUsage) / (1024 ** 2)).toFixed(2)),
     memoryUsed: formatBytesHuman(Math.max(0, memUsage)),
     memoryLimit: formatBytesHuman(memLimit),
+    networkTotalKb: Number(((rxBytes + txBytes) / 1024).toFixed(2)),
     networkRx: formatBytesHuman(rxBytes),
     networkTx: formatBytesHuman(txBytes),
     diskRead: formatBytesHuman(readBytes),
-    diskWrite: formatBytesHuman(writeBytes)
+    diskWrite: formatBytesHuman(writeBytes),
+    pids: Number(stats.pids_stats?.current || 0)
+  };
+}
+
+function parseDockerStatsFrame(stats) {
+  const cpuDelta =
+    (stats.cpu_stats?.cpu_usage?.total_usage || 0) -
+    (stats.precpu_stats?.cpu_usage?.total_usage || 0);
+  const systemDelta =
+    (stats.cpu_stats?.system_cpu_usage || 0) -
+    (stats.precpu_stats?.system_cpu_usage || 0);
+  const onlineCpus =
+    stats.cpu_stats?.online_cpus ||
+    stats.cpu_stats?.cpu_usage?.percpu_usage?.length ||
+    1;
+  const cpuPercent =
+    systemDelta > 0 && cpuDelta > 0
+      ? Number(((cpuDelta / systemDelta) * onlineCpus * 100).toFixed(2))
+      : 0;
+
+  const memUsage =
+    (stats.memory_stats?.usage || 0) - (stats.memory_stats?.stats?.cache || 0);
+  const memLimit = stats.memory_stats?.limit || 0;
+  const memPercent = memLimit > 0 ? Number(((memUsage / memLimit) * 100).toFixed(2)) : 0;
+
+  let rxBytes = 0;
+  let txBytes = 0;
+  for (const net of Object.values(stats.networks || {})) {
+    rxBytes += Number(net?.rx_bytes || 0);
+    txBytes += Number(net?.tx_bytes || 0);
+  }
+
+  let readBytes = 0;
+  let writeBytes = 0;
+  for (const entry of stats.blkio_stats?.io_service_bytes_recursive || []) {
+    const op = String(entry?.op || '').toLowerCase();
+    if (op === 'read') readBytes += Number(entry?.value || 0);
+    if (op === 'write') writeBytes += Number(entry?.value || 0);
+  }
+
+  return {
+    cpuPercent,
+    memoryPercent: memPercent,
+    memoryUsedMb: Number((Math.max(0, memUsage) / (1024 ** 2)).toFixed(2)),
+    memoryUsed: formatBytesHuman(Math.max(0, memUsage)),
+    memoryLimit: formatBytesHuman(memLimit),
+    networkTotalKb: Number(((rxBytes + txBytes) / 1024).toFixed(2)),
+    networkRx: formatBytesHuman(rxBytes),
+    networkTx: formatBytesHuman(txBytes),
+    diskRead: formatBytesHuman(readBytes),
+    diskWrite: formatBytesHuman(writeBytes),
+    pids: Number(stats.pids_stats?.current || 0)
+  };
+}
+
+/**
+ * Opens a real Docker Engine `GET /containers/:id/stats?stream=true` stream.
+ * Returns a `close()` function to abort the stream cleanly.
+ */
+export function openDockerContainerStatsStream(hostRecord, containerId, onFrame, onError) {
+  const safeId = encodeURIComponent(containerId);
+  const requestOptions =
+    hostRecord.protocol === 'unix'
+      ? { socketPath: hostRecord.host, path: `/containers/${safeId}/stats?stream=true`, method: 'GET' }
+      : {
+          hostname: hostRecord.host,
+          port: hostRecord.port || 2375,
+          path: `/containers/${safeId}/stats?stream=true`,
+          method: 'GET'
+        };
+
+  let closed = false;
+  let buffer = '';
+  const req = http.request(requestOptions, (res) => {
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => {
+      if (closed) return;
+      buffer += chunk;
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const parsed = JSON.parse(trimmed);
+          onFrame(parseDockerStatsFrame(parsed));
+        } catch {
+          // Ignore partial JSON frame
+        }
+      }
+    });
+    res.on('error', (err) => {
+      if (!closed) onError?.(err);
+    });
+  });
+
+  req.on('error', (err) => {
+    if (!closed) onError?.(err);
+  });
+  req.end();
+
+  return () => {
+    closed = true;
+    req.destroy();
   };
 }
 

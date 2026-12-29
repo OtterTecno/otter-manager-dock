@@ -4,6 +4,7 @@ import { useI18n, LanguageSwitcher } from '../i18n/I18nContext.jsx';
 import { ThemeToggle } from '../theme/ThemeContext.jsx';
 import { ContainerInspector } from './ContainerInspector.jsx';
 import { TerminalDrawer } from './TerminalDrawer.jsx';
+import { LiveStatsMonitor } from './LiveStatsMonitor.jsx';
 import { useToast } from './ToastContext.jsx';
 import {
   ServerIcon,
@@ -29,7 +30,8 @@ import {
   EditIcon,
   LayersIcon,
   NetworkIcon,
-  DownloadIcon
+  DownloadIcon,
+  ActivityIcon
 } from './Icons.jsx';
 
 function FieldLabel({ label, required = false, help }) {
@@ -160,6 +162,11 @@ export function AdminDashboard({ user }) {
     agentModeEnabled: false,
     agentToken: ''
   });
+  const [statsTolerance, setStatsTolerance] = useState({
+    cpuPercent: '5',
+    memoryMb: '10',
+    networkKb: '100'
+  });
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
@@ -217,7 +224,7 @@ export function AdminDashboard({ user }) {
     setLoading(true);
     setError('');
     try {
-      const [hostsRes, usersRes, groupsRes, jobsRes, logFilesRes, remoteHostsRes, nodeModeRes] = await Promise.all([
+      const [hostsRes, usersRes, groupsRes, jobsRes, logFilesRes, remoteHostsRes, nodeModeRes, tolRes] = await Promise.all([
         api.getHosts(),
         isAdmin ? api.getUsers() : Promise.resolve({ data: [] }),
         isAdmin ? api.getGroups() : Promise.resolve({ data: [] }),
@@ -226,7 +233,10 @@ export function AdminDashboard({ user }) {
         isAdmin || isAuditor ? api.getRemoteHosts().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
         isAdmin || isAuditor
           ? api.getNodeModeConfig().catch(() => ({ data: { masterModeEnabled: false, agentModeEnabled: false, agentToken: '' } }))
-          : Promise.resolve({ data: { masterModeEnabled: false, agentModeEnabled: false, agentToken: '' } })
+          : Promise.resolve({ data: { masterModeEnabled: false, agentModeEnabled: false, agentToken: '' } }),
+        isAdmin
+          ? api.getStatsTolerance().catch(() => ({ data: null }))
+          : Promise.resolve({ data: null })
       ]);
       const fetchedHosts = hostsRes.data || [];
       setHosts(fetchedHosts);
@@ -236,6 +246,13 @@ export function AdminDashboard({ user }) {
       setRemoteHosts(remoteHostsRes.data || []);
       if (nodeModeRes?.data) {
         setNodeMode(nodeModeRes.data);
+      }
+      if (tolRes?.data) {
+        setStatsTolerance({
+          cpuPercent: String(tolRes.data.cpuPercent ?? 5),
+          memoryMb: String(tolRes.data.memoryMb ?? 10),
+          networkKb: String(tolRes.data.networkKb ?? 100)
+        });
       }
       if (logFilesRes.retentionDays !== undefined) {
         setLogRetentionDays(String(logFilesRes.retentionDays));
@@ -619,6 +636,27 @@ export function AdminDashboard({ user }) {
     }
   }
 
+  async function handleSaveStatsTolerance(e) {
+    e.preventDefault();
+    try {
+      const res = await api.updateStatsTolerance({
+        cpuPercent: Number(statsTolerance.cpuPercent || 0),
+        memoryMb: Number(statsTolerance.memoryMb || 0),
+        networkKb: Number(statsTolerance.networkKb || 0)
+      });
+      if (res.data) {
+        setStatsTolerance({
+          cpuPercent: String(res.data.cpuPercent),
+          memoryMb: String(res.data.memoryMb),
+          networkKb: String(res.data.networkKb)
+        });
+      }
+      toast.success('Tolerancias de docker stats guardadas');
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function handleUpdateNodeMode(patch) {
     try {
       const res = await api.updateNodeModeConfig(patch);
@@ -937,6 +975,21 @@ export function AdminDashboard({ user }) {
           <button
             type="button"
             onClick={() => {
+              setActiveTab('monitor');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'monitor'
+              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+              }`}
+          >
+            <ActivityIcon className="w-4 h-4" />
+            <span>{t('nav.monitor')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setActiveTab('images');
               setMobileMenuOpen(false);
             }}
@@ -1072,7 +1125,9 @@ export function AdminDashboard({ user }) {
       ? t('hosts.title')
       : activeTab === 'containers'
         ? t('containers.title')
-        : activeTab === 'images'
+        : activeTab === 'monitor'
+          ? t('nav.monitor')
+          : activeTab === 'images'
           ? t('images.title')
           : activeTab === 'networks'
             ? t('networks.title')
@@ -1089,7 +1144,9 @@ export function AdminDashboard({ user }) {
       ? t('hosts.subtitle')
       : activeTab === 'containers'
         ? t('containers.subtitle')
-        : activeTab === 'images'
+        : activeTab === 'monitor'
+          ? 'Stream en tiempo real de docker stats (CPU, RAM, Red, Disco y variaciones Min/Prom/Max)'
+          : activeTab === 'images'
           ? t('images.subtitle')
           : activeTab === 'networks'
             ? t('networks.subtitle')
@@ -2008,6 +2065,8 @@ export function AdminDashboard({ user }) {
                 </div>
               </section>
             </>
+          ) : activeTab === 'monitor' ? (
+            <LiveStatsMonitor hostId={selectedHostId} />
           ) : activeTab === 'images' ? (
             <>
               <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -3597,6 +3656,83 @@ docker run -d --name otter-agent --restart unless-stopped \\
                 )}
               </div>
 
+              {/* Docker Stats Log Tolerance */}
+              <form
+                onSubmit={handleSaveStatsTolerance}
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-4"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 shrink-0 rounded-xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center">
+                    <ActivityIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-slate-900 dark:text-white">
+                      Tolerancia de registro (docker stats)
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Solo se guarda una nueva línea en <code className="font-mono">conteiner_log/</code> cuando la variación respecto al registro anterior supera al menos una de estas tolerancias.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      CPU (Δ %)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={100}
+                      value={statsTolerance.cpuPercent}
+                      onChange={(e) =>
+                        setStatsTolerance((prev) => ({ ...prev, cpuPercent: e.target.value }))
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Memoria (Δ MB)
+                    </label>
+                    <input
+                      type="number"
+                      step="1"
+                      min={0}
+                      max={102400}
+                      value={statsTolerance.memoryMb}
+                      onChange={(e) =>
+                        setStatsTolerance((prev) => ({ ...prev, memoryMb: e.target.value }))
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      Red (Δ KB)
+                    </label>
+                    <input
+                      type="number"
+                      step="10"
+                      min={0}
+                      max={10485760}
+                      value={statsTolerance.networkKb}
+                      onChange={(e) =>
+                        setStatsTolerance((prev) => ({ ...prev, networkKb: e.target.value }))
+                      }
+                      className={inputClass}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="py-3 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                  >
+                    {t('settings.saveInterval')}
+                  </button>
+                </div>
+              </form>
+
               {jobs.map((job) => (
                 <div
                   key={job.id}
@@ -3632,7 +3768,11 @@ docker run -d --name otter-agent --restart unless-stopped \\
                     </button>
                   </div>
 
-                  {job.id === 'job-log-rotation-compress' ? (
+                  {job.id === 'job-container-stats-stream' ? (
+                    <div className="rounded-xl bg-yellow-50/70 dark:bg-slate-800 border border-yellow-200 dark:border-slate-700 px-4 py-2.5 text-xs font-mono font-bold text-slate-700 dark:text-yellow-300">
+                      Modo: Stream continuo (docker stats --stream → config/log/conteiner_log/)
+                    </div>
+                  ) : job.id === 'job-log-rotation-compress' ? (
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                       <div className="sm:col-span-7">
                         <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
@@ -3686,7 +3826,7 @@ docker run -d --name otter-agent --restart unless-stopped \\
                         </label>
                         <input
                           type="number"
-                          min={5}
+                          min={1}
                           max={86400}
                           value={jobIntervals[job.id] ?? String(job.intervalSeconds)}
                           onChange={(e) =>

@@ -38,8 +38,8 @@ export async function logRoutes(fastify) {
           properties: {
             fileName: {
               type: 'string',
-              maxLength: 96,
-              pattern: '^[a-z0-9-]+-\\d{4}-\\d{2}-\\d{2}\\.log(\\.tar\\.gz)?$'
+              maxLength: 120,
+              pattern: '^[a-zA-Z0-9._-]+-\\d{4}-\\d{2}-\\d{2}\\.log(\\.tar\\.gz)?$'
             }
           }
         },
@@ -66,8 +66,8 @@ export async function logRoutes(fastify) {
           properties: {
             fileName: {
               type: 'string',
-              maxLength: 96,
-              pattern: '^[a-z0-9-]+-\\d{4}-\\d{2}-\\d{2}\\.log(\\.tar\\.gz)?$'
+              maxLength: 120,
+              pattern: '^[a-zA-Z0-9._-]+-\\d{4}-\\d{2}-\\d{2}\\.log(\\.tar\\.gz)?$'
             }
           }
         }
@@ -100,5 +100,30 @@ export async function logRoutes(fastify) {
       }
     },
     controller.updateSettings
+  );
+
+  fastify.get(
+    '/stats-tolerance',
+    { preHandler: [fastify.requireAdmin] },
+    controller.getStatsTolerance
+  );
+
+  fastify.post(
+    '/stats-tolerance',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            cpuPercent: { type: 'number', minimum: 0, maximum: 100 },
+            memoryMb: { type: 'number', minimum: 0, maximum: 102400 },
+            networkKb: { type: 'number', minimum: 0, maximum: 10485760 }
+          }
+        }
+      }
+    },
+    controller.updateStatsTolerance
   );
 }

@@ -245,6 +245,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ retentionDays })
     }),
+  getStatsTolerance: () => request('/api/logs/stats-tolerance'),
+  updateStatsTolerance: (payload) =>
+    request('/api/logs/stats-tolerance', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
   getRemoteHosts: () => request('/api/remote-hosts'),
   createRemoteHost: (payload) =>
     request('/api/remote-hosts', {

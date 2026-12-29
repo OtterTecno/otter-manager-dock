@@ -2,12 +2,14 @@
 import {
   HOST_HEALTH_JOB_ID,
   LOG_ROTATION_JOB_ID,
-  CONTAINER_STATS_JOB_ID
+  CONTAINER_STATS_JOB_ID,
+  CONTAINER_STATS_STREAM_JOB_ID
 } from '../repositories/job.repository.js';
 import {
   fetchDockerHostInfo,
   fetchDockerContainers,
-  fetchDockerContainerStats
+  fetchDockerContainerStats,
+  openDockerContainerStatsStream
 } from './docker-client.service.js';
 
 export class SchedulerService {
@@ -31,6 +33,7 @@ export class SchedulerService {
     this.onHostsChecked = onHostsChecked;
     this.timers = new Map();
     this.running = new Set();
+    this.statsStreamClosers = [];
   }
 
   async listJobs() {
@@ -49,11 +52,77 @@ export class SchedulerService {
   stopAll() {
     for (const timer of this.timers.values()) {
       clearInterval(timer);
+      clearTimeout(timer);
     }
     this.timers.clear();
+    this.#stopStatsStream();
+  }
+
+  #stopStatsStream() {
+    for (const closeFn of this.statsStreamClosers) {
+      try {
+        closeFn();
+      } catch {
+        // ignore
+      }
+    }
+    this.statsStreamClosers = [];
+  }
+
+  async #startStatsStream(job) {
+    this.#stopStatsStream();
+    if (!job.enabled) return;
+
+    try {
+      const hosts = await this.hostRepository.findAll();
+      const connectedHosts = hosts.filter((h) => h.status === 'connected');
+      let count = 0;
+
+      for (const host of connectedHosts) {
+        const containers = await fetchDockerContainers(host);
+        const running = containers.filter((c) => c.status === 'running');
+        for (const c of running) {
+          const closeFn = openDockerContainerStatsStream(
+            host,
+            c.id,
+            (frame) => {
+              this.containerStatsLogService?.writeSnapshot({
+                hostId: host.id,
+                hostName: host.name,
+                containerId: c.id,
+                containerName: c.name,
+                stats: frame
+              });
+            },
+            () => {}
+          );
+          this.statsStreamClosers.push(closeFn);
+          count += 1;
+        }
+      }
+
+      const msg = `Stream activo en ${count} contenedor(es) → config/log/conteiner_log/`;
+      await this.jobRepository.recordRun(job.id, { status: 'ok', message: msg });
+      this.cronLogService?.writeExecution({
+        jobId: job.id,
+        jobName: job.name,
+        status: 'ok',
+        message: msg,
+        durationMs: 0,
+        trigger: 'stream'
+      });
+    } catch (err) {
+      await this.jobRepository.recordRun(job.id, {
+        status: 'error',
+        message: err.message || 'Error iniciando stream'
+      });
+    }
   }
 
   #clearTimer(jobId) {
+    if (jobId === CONTAINER_STATS_STREAM_JOB_ID) {
+      this.#stopStatsStream();
+    }
     const existing = this.timers.get(jobId);
     if (existing) {
       clearInterval(existing);
@@ -107,7 +176,12 @@ export class SchedulerService {
       return;
     }
 
-    const intervalMs = Math.max(5, Number(job.intervalSeconds || 30)) * 1000;
+    if (job.id === CONTAINER_STATS_STREAM_JOB_ID) {
+      this.#startStatsStream(job).catch(() => {});
+      return;
+    }
+
+    const intervalMs = Math.max(1, Number(job.intervalSeconds || 30)) * 1000;
     const timer = setInterval(() => {
       this.runJobNow(job.id, 'schedule').catch((err) => {
         this.logger?.error({ err, jobId: job.id }, 'Scheduled job execution failed');
