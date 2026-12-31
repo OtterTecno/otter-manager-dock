@@ -83,8 +83,63 @@ function loadSavedViews() {
   }
 }
 
-function stripAnsi(str) {
-  return String(str || '').replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, '');
+function applyTerminalChunk(prevText, chunk) {
+  let text = prevText;
+  let incoming = String(chunk || '');
+
+  // Handle full-screen clear / cursor-home redraws (`clear`, `top`, `watch`, BusyBox top)
+  const redrawRegex = /\u001b\[(?:2J|(?:1;1)?H(?:\u001b\[[02]?J)?)/g;
+  let lastRedrawEnd = -1;
+  let match;
+  while ((match = redrawRegex.exec(incoming)) !== null) {
+    lastRedrawEnd = match.index + match[0].length;
+  }
+  if (lastRedrawEnd !== -1) {
+    text = '';
+    incoming = incoming.slice(lastRedrawEnd);
+  }
+
+  // Strip OSC sequences, bell, and remaining CSI escape sequences
+  incoming = incoming
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+    .replace(/\u0007/g, '')
+    .replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, '');
+
+  const lines = text.split('\n');
+  let curLine = lines.pop() ?? '';
+
+  for (let i = 0; i < incoming.length; i += 1) {
+    const ch = incoming[i];
+    if (ch === '\r') {
+      if (incoming[i + 1] === '\n') {
+        lines.push(curLine);
+        curLine = '';
+        i += 1;
+      } else {
+        curLine = '';
+      }
+      continue;
+    }
+    if (ch === '\n') {
+      lines.push(curLine);
+      curLine = '';
+      continue;
+    }
+    if (ch === '\b') {
+      if (incoming[i + 1] === ' ' && incoming[i + 2] === '\b') {
+        curLine = curLine.slice(0, -1);
+        i += 2;
+      } else {
+        curLine = curLine.slice(0, -1);
+      }
+      continue;
+    }
+    curLine += ch;
+  }
+
+  lines.push(curLine);
+  const capped = lines.length > MAX_LINES ? lines.slice(-MAX_LINES) : lines;
+  return capped.join('\n');
 }
 
 function ContainerPicker({ containers, value, onChange }) {
@@ -225,6 +280,7 @@ function TiledPanel({
   const wsRef = useRef(null);
   const boxRef = useRef(null);
 
+  const fontSize = panel.fontSize || 13;
   const selectedContainer = containers.find((c) => c.id === panel.containerId) || null;
 
   // Live Resource Stats Polling (only when user enables the Resources icon)
@@ -318,11 +374,7 @@ function TiledPanel({
     setTtyOutput('');
 
     ws.onmessage = (ev) => {
-      setTtyOutput((prev) => {
-        const combined = prev + stripAnsi(ev.data);
-        const lines = combined.split('\n');
-        return (lines.length > MAX_LINES ? lines.slice(-MAX_LINES) : lines).join('\n');
-      });
+      setTtyOutput((prev) => applyTerminalChunk(prev, ev.data));
     };
 
     ws.onclose = () => {
@@ -344,6 +396,11 @@ function TiledPanel({
       ws.send('\x03');
       return;
     }
+    if (e.ctrlKey && e.key.toLowerCase() === 'l') {
+      e.preventDefault();
+      ws.send('\x0c');
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       ws.send('\r');
@@ -353,6 +410,21 @@ function TiledPanel({
     } else if (e.key === 'Tab') {
       e.preventDefault();
       ws.send('\t');
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      ws.send('\x1b');
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      ws.send('\x1b[A');
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      ws.send('\x1b[B');
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      ws.send('\x1b[C');
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      ws.send('\x1b[D');
     } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       ws.send(e.key);
@@ -391,6 +463,26 @@ function TiledPanel({
           </div>
 
           <div className="inline-flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              title="Reducir texto"
+              aria-label="Reducir texto"
+              disabled={fontSize <= 10}
+              onClick={() => onChange({ ...panel, fontSize: Math.max(10, fontSize - 1) })}
+              className="p-1 font-mono text-[11px] font-bold text-slate-400 hover:text-yellow-500 cursor-pointer disabled:opacity-30 transition"
+            >
+              A-
+            </button>
+            <button
+              type="button"
+              title="Aumentar texto"
+              aria-label="Aumentar texto"
+              disabled={fontSize >= 22}
+              onClick={() => onChange({ ...panel, fontSize: Math.min(22, fontSize + 1) })}
+              className="p-1 font-mono text-xs font-bold text-slate-400 hover:text-yellow-500 cursor-pointer disabled:opacity-30 transition"
+            >
+              A+
+            </button>
             <button
               type="button"
               title={t('workspace.showResources')}
@@ -545,7 +637,8 @@ function TiledPanel({
         ) : panel.mode === 'logs' ? (
           <div
             ref={boxRef}
-            className="flex-1 bg-slate-950 text-slate-200 p-2.5 font-mono text-[11px] overflow-y-auto space-y-0.5"
+            style={{ fontSize: `${fontSize}px` }}
+            className="flex-1 bg-slate-950 text-slate-200 p-3 font-mono overflow-y-auto space-y-0.5"
           >
             {logsLoading ? (
               <p className="text-slate-400 text-center py-6">{t('inspector.loadingLogs')}</p>
@@ -565,7 +658,8 @@ function TiledPanel({
             tabIndex={0}
             onKeyDown={handleTerminalKeyDown}
             onClick={() => boxRef.current?.focus()}
-            className="flex-1 bg-slate-950 text-emerald-300 p-2.5 font-mono text-[11px] overflow-y-auto whitespace-pre-wrap break-all cursor-text focus:outline-none focus:ring-2 focus:ring-inset focus:ring-yellow-400"
+            style={{ fontSize: `${fontSize}px` }}
+            className="flex-1 bg-slate-950 text-emerald-300 p-3 font-mono overflow-y-auto whitespace-pre-wrap break-all cursor-text focus:outline-none focus:ring-2 focus:ring-inset focus:ring-yellow-400"
           >
             {selectedContainer?.status !== 'running' ? (
               <span className="text-slate-500">{t('inspector.consoleStopped')}</span>
@@ -617,7 +711,8 @@ export function MultiPanelWorkspace({ hostId, containers = [], readOnly = false 
       panels: panels.slice(0, activeLayout.zones.length).map((p) => ({
         containerId: p.containerId,
         containerName: containers.find((c) => c.id === p.containerId)?.name || '',
-        mode: p.mode
+        mode: p.mode,
+        fontSize: p.fontSize || 13
       }))
     };
     const next = [entry, ...savedViews.filter((v) => v.name !== trimmed)].slice(0, 12);
@@ -639,7 +734,8 @@ export function MultiPanelWorkspace({ hostId, containers = [], readOnly = false 
           : null;
       return {
         containerId: byId?.id || byName?.id || '',
-        mode: readOnly ? 'logs' : saved.mode || 'logs'
+        mode: readOnly ? 'logs' : saved.mode || 'logs',
+        fontSize: saved.fontSize || 13
       };
     });
     setPanels(restored);

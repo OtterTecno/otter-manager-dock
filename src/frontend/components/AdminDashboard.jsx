@@ -81,13 +81,58 @@ function createStandaloneHostForm() {
   };
 }
 
+const VALID_TABS = new Set([
+  'hosts',
+  'containers',
+  'images',
+  'networks',
+  'workspace',
+  'monitor',
+  'tools',
+  'native-logs',
+  'users',
+  'settings',
+  'node-mode',
+  'backup',
+  'remote-hosts'
+]);
+
+const ADMIN_ONLY_TABS = new Set(['users', 'settings', 'node-mode', 'backup', 'remote-hosts']);
+const OPERATOR_ALLOWED_TABS = new Set(['containers', 'images', 'networks', 'workspace', 'monitor']);
+
+function resolveTabFromPath(role) {
+  const defaultTab = role === 'operator' ? 'containers' : 'hosts';
+  if (typeof window === 'undefined') return defaultTab;
+  const slug = window.location.pathname.replace(/^\/+/, '').split('/')[0];
+  if (!slug || !VALID_TABS.has(slug)) return defaultTab;
+  if (role === 'operator' && !OPERATOR_ALLOWED_TABS.has(slug)) return defaultTab;
+  if (role !== 'admin' && ADMIN_ONLY_TABS.has(slug)) return defaultTab;
+  return slug;
+}
+
 export function AdminDashboard({ user }) {
   const { t } = useI18n();
   const toast = useToast();
   const isAdmin = user?.role === 'admin';
   const isAuditor = user?.role === 'auditor';
   const canOperate = isAdmin || user?.role === 'operator';
-  const [activeTab, setActiveTab] = useState(user?.role === 'operator' ? 'containers' : 'hosts');
+  const [activeTab, setActiveTab] = useState(() => resolveTabFromPath(user?.role));
+
+  // Sync active menu tab with browser URL (supports F5 refresh & Back/Forward)
+  useEffect(() => {
+    const targetPath = `/${activeTab}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({ tab: activeTab }, '', targetPath);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setActiveTab(resolveTabFromPath(user?.role));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [user?.role]);
   const [hosts, setHosts] = useState([]);
   const [selectedHostId, setSelectedHostId] = useState('');
   const [wsConnected, setWsConnected] = useState(false);
