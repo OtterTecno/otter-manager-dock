@@ -28,6 +28,7 @@ import { AuditLogService } from './services/audit-log.service.js';
 import { DockerLogService } from './services/docker-log.service.js';
 import { ContainerStatsLogService } from './services/container-stats-log.service.js';
 import { ContainerNativeLogService } from './services/container-native-log.service.js';
+import { BackupService } from './services/backup.service.js';
 import { securityPlugin } from './plugins/security.plugin.js';
 import { websocketPlugin } from './plugins/websocket.plugin.js';
 import { authRoutes } from './routes/auth.routes.js';
@@ -39,6 +40,7 @@ import { logRoutes } from './routes/log.routes.js';
 import { groupRoutes } from './routes/group.routes.js';
 import { remoteHostRoutes } from './routes/remote-host.routes.js';
 import { agentRoutes } from './agent/agent.routes.js';
+import { backupRoutes } from './routes/backup.routes.js';
 import { GrpcAgentClientPool } from './agent/grpc-agent.client.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -137,6 +139,10 @@ export async function buildApp() {
   const grpcAgentClient = new GrpcAgentClientPool();
   fastify.decorate('remoteHostRepository', new RemoteHostRepository(db));
   fastify.decorate('grpcAgentClient', grpcAgentClient);
+  fastify.decorate(
+    'backupService',
+    new BackupService({ db, backupDir: path.resolve(path.dirname(config.dbPath), '../backups') })
+  );
   fastify.decorate('settingsRepository', settingsRepository);
   fastify.decorate('schedulerService', schedulerService);
   fastify.decorate('healthLogService', healthLogService);
@@ -173,6 +179,7 @@ export async function buildApp() {
   await fastify.register(groupRoutes, { prefix: '/api/groups' });
   await fastify.register(remoteHostRoutes, { prefix: '/api/remote-hosts' });
   await fastify.register(agentRoutes, { prefix: '/api/agent' });
+  await fastify.register(backupRoutes, { prefix: '/api/backups' });
 
   // Serve compiled Frontend (Tailwind Admin) on the same server & port 4001
   if (fs.existsSync(distDir)) {

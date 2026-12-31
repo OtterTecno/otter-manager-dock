@@ -181,6 +181,9 @@ export function AdminDashboard({ user }) {
   const [nativeRetentionMode, setNativeRetentionMode] = useState('unlimited');
   const [nativeHistoricalComplete, setNativeHistoricalComplete] = useState(false);
   const [nativeStartDate, setNativeStartDate] = useState('');
+  const [backups, setBackups] = useState([]);
+  const [backupLabel, setBackupLabel] = useState('');
+  const [importingBackup, setImportingBackup] = useState(false);
   const [settingsTick, setSettingsTick] = useState(() => Date.now());
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -239,7 +242,7 @@ export function AdminDashboard({ user }) {
     setLoading(true);
     setError('');
     try {
-      const [hostsRes, usersRes, groupsRes, jobsRes, logFilesRes, remoteHostsRes, nodeModeRes, tolRes, cursorsRes] = await Promise.all([
+      const [hostsRes, usersRes, groupsRes, jobsRes, logFilesRes, remoteHostsRes, nodeModeRes, tolRes, cursorsRes, backupsRes] = await Promise.all([
         api.getHosts(),
         isAdmin ? api.getUsers() : Promise.resolve({ data: [] }),
         isAdmin ? api.getGroups() : Promise.resolve({ data: [] }),
@@ -254,6 +257,9 @@ export function AdminDashboard({ user }) {
           : Promise.resolve({ data: null }),
         isAdmin
           ? api.getNativeLogCursors().catch(() => ({ data: [] }))
+          : Promise.resolve({ data: [] }),
+        isAdmin
+          ? api.getBackups().catch(() => ({ data: [] }))
           : Promise.resolve({ data: [] })
       ]);
       const fetchedHosts = hostsRes.data || [];
@@ -263,6 +269,7 @@ export function AdminDashboard({ user }) {
       setLogFiles(logFilesRes.data || []);
       setRemoteHosts(remoteHostsRes.data || []);
       setNativeCursors(cursorsRes?.data || []);
+      setBackups(backupsRes?.data || []);
       if (cursorsRes?.retentionMode) setNativeRetentionMode(cursorsRes.retentionMode);
       setNativeHistoricalComplete(Boolean(cursorsRes?.historicalComplete));
       if (cursorsRes?.startFromDate && !nativeStartDate) {
@@ -757,6 +764,57 @@ export function AdminDashboard({ user }) {
     }
   }
 
+  async function handleCreateBackup(e) {
+    e.preventDefault();
+    try {
+      const res = await api.createBackup(backupLabel);
+      setBackupLabel('');
+      toast.success(`Punto de backup guardado: ${res.data?.fileName}`);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleRestoreBackup(fileName) {
+    if (!window.confirm(`¿Restaurar toda la configuración desde "${fileName}"?`)) return;
+    try {
+      await api.restoreBackup(fileName);
+      toast.success(`Configuración restaurada desde ${fileName}`);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleDeleteBackup(fileName) {
+    try {
+      await api.deleteBackup(fileName);
+      toast.success(`Backup eliminado: ${fileName}`);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleImportBackupFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingBackup(true);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      await api.importBackup(parsed);
+      toast.success(`Configuración importada correctamente desde ${file.name}`);
+      await loadData();
+    } catch (err) {
+      setError(err.message || 'Error importando archivo JSON');
+    } finally {
+      setImportingBackup(false);
+    }
+  }
+
   async function handleUpdateNativeRetention(mode) {
     try {
       const res = await api.updateNativeLogRetention(mode);
@@ -1243,6 +1301,21 @@ export function AdminDashboard({ user }) {
                 <WrenchIcon className="w-4 h-4" />
                 <span>Modo de Nodo</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('backup');
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'backup'
+                  ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                  }`}
+              >
+                <DownloadIcon className="w-4 h-4" />
+                <span>Backup</span>
+              </button>
             </div>
           )}
 
@@ -1319,7 +1392,9 @@ export function AdminDashboard({ user }) {
                     ? 'Logs Nativos (docker logs)'
                     : activeTab === 'node-mode'
                       ? 'Modo de Nodo (Master / Agente)'
-                      : 'Procesos y Cron';
+                      : activeTab === 'backup'
+                        ? 'Backup y Restauración'
+                        : 'Procesos y Cron';
 
   const headerSubtitle =
     activeTab === 'hosts'
@@ -1342,7 +1417,9 @@ export function AdminDashboard({ user }) {
                     ? 'Extracción y consolidación histórica por contenedor (stdout/stderr) en config/log/docker_log_nativo/'
                     : activeTab === 'node-mode'
                       ? 'Configura este servidor como nodo Master (para administrar remotos) o como nodo Agente'
-                      : t('settings.subtitle');
+                      : activeTab === 'backup'
+                        ? 'Crea puntos de respaldo, restaura configuraciones y exporta o importa tu configuración en JSON'
+                        : t('settings.subtitle');
 
   return (
     <div className="min-h-screen flex bg-yellow-50/40 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
@@ -3873,6 +3950,175 @@ export function AdminDashboard({ user }) {
                     </div>
                   ))
                 )}
+              </section>
+            </div>
+          ) : activeTab === 'backup' ? (
+            <div className="space-y-4 w-full">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <form
+                  onSubmit={handleCreateBackup}
+                  className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 space-y-4"
+                >
+                  <div>
+                    <h3 className="font-bold text-slate-900 dark:text-white">
+                      Crear Punto de Backup
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Guarda un snapshot de toda la configuración (ajustes, tareas Cron, hosts, remotos, usuarios y grupos) en <code className="font-mono">config/backups/</code>.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={backupLabel}
+                      onChange={(e) => setBackupLabel(e.target.value)}
+                      placeholder="Etiqueta opcional (ej. antes-de-cambio)"
+                      className={inputClass}
+                    />
+                    <button
+                      type="submit"
+                      className="shrink-0 px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold shadow-xs cursor-pointer"
+                    >
+                      Guardar Punto
+                    </button>
+                  </div>
+                </form>
+
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 space-y-4">
+                  <div>
+                    <h3 className="font-bold text-slate-900 dark:text-white">
+                      Exportar e Importar Configuración (JSON)
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Descarga tu configuración actual para migrarla a otro servidor o importa un archivo JSON de respaldo.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleDownloadArchive('/api/backups/export', 'otter-dock-config.json')
+                      }
+                      className="px-4 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    >
+                      <DownloadIcon className="w-4 h-4" />
+                      Exportar (.json)
+                    </button>
+                    <label className="px-4 py-2.5 rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50 dark:bg-slate-800 hover:bg-yellow-100 dark:hover:bg-slate-700 text-slate-800 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                      <RefreshIcon className="w-4 h-4" />
+                      {importingBackup ? 'Importando...' : 'Importar (.json)'}
+                      <input
+                        type="file"
+                        accept=".json,application/json"
+                        disabled={importingBackup}
+                        onChange={handleImportBackupFile}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-yellow-100 dark:border-slate-800 flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Puntos de Backup Guardados ({backups.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={loadData}
+                    title="Actualizar"
+                    className="p-1 text-slate-500 dark:text-slate-400 hover:text-yellow-500 cursor-pointer"
+                  >
+                    <RefreshIcon className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead>
+                      <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-100 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
+                        <th className="px-4 py-3">Archivo</th>
+                        <th className="px-4 py-3">Etiqueta</th>
+                        <th className="px-4 py-3">Fecha</th>
+                        <th className="px-4 py-3">Contenido</th>
+                        <th className="px-4 py-3">Tamaño</th>
+                        <th className="px-4 py-3 text-right">{t('common.actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 text-xs">
+                      {backups.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-5 py-8 text-center text-slate-400">
+                            No hay puntos de backup guardados todavía.
+                          </td>
+                        </tr>
+                      ) : (
+                        backups.map((b) => (
+                          <tr
+                            key={b.fileName}
+                            className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/40 transition"
+                          >
+                            <td className="px-4 py-3 font-mono font-semibold text-slate-800 dark:text-slate-200">
+                              {b.fileName}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span className="px-2 py-0.5 rounded-full bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300 font-bold">
+                                {b.label}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 font-mono text-slate-500 dark:text-slate-400">
+                              {new Date(b.createdAt).toLocaleString()}
+                            </td>
+                            <td className="px-4 py-3 font-mono text-slate-500 dark:text-slate-400">
+                              {b.counts?.hosts || 0} host · {b.counts?.remoteHosts || 0} remotos ·{' '}
+                              {b.counts?.jobs || 0} cron · {b.counts?.users || 0} users ·{' '}
+                              {b.counts?.groups || 0} grupos
+                            </td>
+                            <td className="px-4 py-3 font-mono text-slate-500 dark:text-slate-400">
+                              {b.sizeBytes >= 1024
+                                ? `${(b.sizeBytes / 1024).toFixed(1)} KB`
+                                : `${b.sizeBytes} B`}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRestoreBackup(b.fileName)}
+                                  title="Restaurar este punto de backup"
+                                  className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 cursor-pointer"
+                                >
+                                  <RefreshIcon className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDownloadArchive(
+                                      `/api/backups/${encodeURIComponent(b.fileName)}/download`,
+                                      b.fileName
+                                    )
+                                  }
+                                  title="Descargar backup (.json)"
+                                  className="p-1 text-slate-500 dark:text-slate-400 hover:text-yellow-500 cursor-pointer"
+                                >
+                                  <DownloadIcon className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteBackup(b.fileName)}
+                                  title={t('common.delete')}
+                                  className="p-1 text-red-500 hover:text-red-600 dark:text-red-400 cursor-pointer"
+                                >
+                                  <TrashIcon className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </section>
             </div>
           ) : activeTab === 'node-mode' ? (

@@ -295,5 +295,24 @@ export const api = {
     request('/api/agent/config', {
       method: 'POST',
       body: JSON.stringify(payload)
+    }),
+  getBackups: () => request('/api/backups'),
+  createBackup: (label = '') =>
+    request('/api/backups', {
+      method: 'POST',
+      body: JSON.stringify({ label })
+    }),
+  restoreBackup: (fileName) =>
+    request(`/api/backups/${encodeURIComponent(fileName)}/restore`, {
+      method: 'POST'
+    }),
+  deleteBackup: (fileName) =>
+    request(`/api/backups/${encodeURIComponent(fileName)}`, {
+      method: 'DELETE'
+    }),
+  importBackup: (snapshot) =>
+    request('/api/backups/import', {
+      method: 'POST',
+      body: JSON.stringify(snapshot)
     })
 };

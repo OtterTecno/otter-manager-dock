@@ -6,6 +6,7 @@ config/log/*.log
 config/log/*.tar.gz
 config/log/conteiner_log/
 config/log/docker_log_nativo/
+config/backups/
 .env
 *.log
 *.tar.gz
