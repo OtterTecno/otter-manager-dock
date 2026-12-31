@@ -137,6 +137,8 @@ export const translations = {
     nodeMode: {
       title: 'Modo de Nodo (Master / Agente)',
       subtitle: 'Configura este servidor como nodo Master (para administrar remotos) o como nodo Agente',
+      experimentalBadge: 'Experimental',
+      experimentalNotice: 'Funcionalidad experimental: el modo Master / Agente y la comunicación remota por gRPC están aún en desarrollo y pueden presentar cambios o inestabilidades.',
       desc: 'Modos mutuamente excluyentes: esta instancia opera como Standalone (ambos inactivos), Master (administra hosts remotos) o Agente (expone canal gRPC cifrado). Al activar uno se desactiva automáticamente el otro.',
       masterTitle: 'Modo Master',
       masterDesc: 'Habilita la sección Remotos para adicionar y gestionar hosts remotos.',
@@ -589,6 +591,8 @@ export const translations = {
     nodeMode: {
       title: 'Node Mode (Master / Agent)',
       subtitle: 'Configure this server as a Master node (manage remote hosts) or as an Agent node',
+      experimentalBadge: 'Experimental',
+      experimentalNotice: 'Experimental feature: Master / Agent mode and remote gRPC communication are still under development and may change or be unstable.',
       desc: 'Mutually exclusive modes: this instance runs as Standalone (both off), Master (manages remote hosts), or Agent (exposes encrypted gRPC channel). Enabling one automatically disables the other.',
       masterTitle: 'Master Mode',
       masterDesc: 'Enables the Remote section to add and manage remote hosts.',

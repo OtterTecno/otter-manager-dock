@@ -1936,35 +1936,6 @@ export function AdminDashboard({ user }) {
             </>
           ) : activeTab === 'containers' ? (
             <>
-              {/* Host Selector Bar */}
-              <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center shrink-0">
-                    <ServerIcon className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                      {t('containers.selectHostLabel')}
-                    </p>
-                  </div>
-                </div>
-                <select
-                  value={selectedHostId}
-                  onChange={(e) => setSelectedHostId(e.target.value)}
-                  className="sm:w-80 rounded-xl border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
-                >
-                  {hosts.length === 0 ? (
-                    <option value="">{t('hosts.emptyTitle')}</option>
-                  ) : (
-                    hosts.map((h) => (
-                      <option key={h.id} value={h.id}>
-                        {h.name} ({h.status === 'connected' ? t('hosts.healthy') : t('hosts.unhealthy')})
-                      </option>
-                    ))
-                  )}
-                </select>
-              </section>
-
               <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                 <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs flex items-center justify-between">
                   <div>
@@ -4398,14 +4369,23 @@ export function AdminDashboard({ user }) {
                   <div className="w-10 h-10 shrink-0 rounded-xl bg-yellow-400 text-slate-900 flex items-center justify-center">
                     <ServerIcon className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h3 className="font-bold text-slate-900 dark:text-white">
-                      {t('nodeMode.title')}
-                    </h3>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-bold text-slate-900 dark:text-white">
+                        {t('nodeMode.title')}
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-yellow-300 border border-amber-500/40">
+                        {t('nodeMode.experimentalBadge')}
+                      </span>
+                    </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {t('nodeMode.desc')}
                     </p>
                   </div>
+                </div>
+
+                <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 text-xs text-amber-800 dark:text-yellow-200 font-medium">
+                  ⚠ {t('nodeMode.experimentalNotice')}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
