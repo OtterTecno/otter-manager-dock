@@ -1141,7 +1141,7 @@ export function AdminDashboard({ user }) {
 
         <nav className="p-4 space-y-1">
           <div className="px-3.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-            Infraestructura
+            {t('nav.secInfra')}
           </div>
           <button
             type="button"
@@ -1205,7 +1205,7 @@ export function AdminDashboard({ user }) {
 
           <div className="pt-3 mt-2 border-t border-yellow-100 dark:border-slate-800 space-y-1">
             <div className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              Observabilidad
+              {t('nav.secObs')}
             </div>
             <button
               type="button"
@@ -1252,7 +1252,7 @@ export function AdminDashboard({ user }) {
                   }`}
               >
                 <TerminalIcon className="w-4 h-4" />
-                <span>Logs Nativos</span>
+                <span>{t('nav.nativeLogs')}</span>
               </button>
             )}
           </div>
@@ -1260,7 +1260,7 @@ export function AdminDashboard({ user }) {
           {isAdmin && (
             <div className="pt-3 mt-2 border-t border-yellow-100 dark:border-slate-800 space-y-1">
               <div className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                Administración
+                {t('nav.secAdmin')}
               </div>
               <button
                 type="button"
@@ -1289,7 +1289,7 @@ export function AdminDashboard({ user }) {
                   }`}
               >
                 <SettingsIcon className="w-4 h-4" />
-                <span>Procesos y Cron</span>
+                <span>{t('nav.settings')}</span>
               </button>
 
               <button
@@ -1304,7 +1304,7 @@ export function AdminDashboard({ user }) {
                   }`}
               >
                 <WrenchIcon className="w-4 h-4" />
-                <span>Modo de Nodo</span>
+                <span>{t('nav.nodeMode')}</span>
               </button>
 
               <button
@@ -1319,7 +1319,7 @@ export function AdminDashboard({ user }) {
                   }`}
               >
                 <DownloadIcon className="w-4 h-4" />
-                <span>Backup</span>
+                <span>{t('nav.backup')}</span>
               </button>
             </div>
           )}
@@ -1394,12 +1394,12 @@ export function AdminDashboard({ user }) {
                 : activeTab === 'remote-hosts'
                   ? t('nav.remoteHosts')
                   : activeTab === 'native-logs'
-                    ? 'Logs Nativos (docker logs)'
+                    ? t('nativeLogs.title')
                     : activeTab === 'node-mode'
-                      ? 'Modo de Nodo (Master / Agente)'
+                      ? t('nodeMode.title')
                       : activeTab === 'backup'
-                        ? 'Backup y Restauración'
-                        : 'Procesos y Cron';
+                        ? t('backup.title')
+                        : t('nav.settings');
 
   const headerSubtitle =
     activeTab === 'hosts'
@@ -1407,7 +1407,7 @@ export function AdminDashboard({ user }) {
       : activeTab === 'containers'
         ? t('containers.subtitle')
         : activeTab === 'monitor'
-          ? 'Stream en tiempo real de docker stats (CPU, RAM, Red, Disco y variaciones Min/Prom/Max)'
+          ? t('monitor.subtitle')
           : activeTab === 'images'
           ? t('images.subtitle')
           : activeTab === 'networks'
@@ -1417,13 +1417,13 @@ export function AdminDashboard({ user }) {
               : activeTab === 'tools'
                 ? t('tools.subtitle')
                 : activeTab === 'remote-hosts'
-                  ? 'Conecta servidores Docker remotos mediante el contenedor Otter Dock Agent'
+                  ? t('nodeMode.masterDesc')
                   : activeTab === 'native-logs'
-                    ? 'Extracción y consolidación histórica por contenedor (stdout/stderr) en config/log/docker_log_nativo/'
+                    ? t('nativeLogs.subtitle')
                     : activeTab === 'node-mode'
-                      ? 'Configura este servidor como nodo Master (para administrar remotos) o como nodo Agente'
+                      ? t('nodeMode.subtitle')
                       : activeTab === 'backup'
-                        ? 'Crea puntos de respaldo, restaura configuraciones y exporta o importa tu configuración en JSON'
+                        ? t('backup.subtitle')
                         : t('settings.subtitle');
 
   return (
@@ -4090,10 +4090,10 @@ export function AdminDashboard({ user }) {
                 >
                   <div>
                     <h3 className="font-bold text-slate-900 dark:text-white">
-                      Crear Punto de Backup
+                      {t('backup.createTitle')}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Guarda un snapshot de toda la configuración (ajustes, tareas Cron, hosts, remotos, usuarios y grupos) en <code className="font-mono">config/backups/</code>.
+                      {t('backup.createDesc')}
                     </p>
                   </div>
                   <div className="flex flex-col sm:flex-row gap-2">
@@ -4102,14 +4102,14 @@ export function AdminDashboard({ user }) {
                       maxLength={60}
                       value={backupLabel}
                       onChange={(e) => setBackupLabel(e.target.value)}
-                      placeholder="Etiqueta opcional (ej. antes-de-cambio)"
+                      placeholder={t('backup.labelPlaceholder')}
                       className={inputClass}
                     />
                     <button
                       type="submit"
                       className="shrink-0 px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold shadow-xs cursor-pointer"
                     >
-                      Guardar Punto
+                      {t('backup.saveBtn')}
                     </button>
                   </div>
                 </form>
@@ -4117,10 +4117,10 @@ export function AdminDashboard({ user }) {
                 <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 space-y-4">
                   <div>
                     <h3 className="font-bold text-slate-900 dark:text-white">
-                      Exportar e Importar Configuración (JSON)
+                      {t('backup.exportImportTitle')}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Descarga tu configuración actual para migrarla a otro servidor o importa un archivo JSON de respaldo.
+                      {t('backup.exportImportDesc')}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -4132,11 +4132,11 @@ export function AdminDashboard({ user }) {
                       className="px-4 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                     >
                       <DownloadIcon className="w-4 h-4" />
-                      Exportar (.json)
+                      {t('backup.exportBtn')}
                     </button>
                     <label className="px-4 py-2.5 rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50 dark:bg-slate-800 hover:bg-yellow-100 dark:hover:bg-slate-700 text-slate-800 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
                       <RefreshIcon className="w-4 h-4" />
-                      {importingBackup ? 'Importando...' : 'Importar (.json)'}
+                      {importingBackup ? t('backup.importingBtn') : t('backup.importBtn')}
                       <input
                         type="file"
                         accept=".json,application/json"
@@ -4152,7 +4152,7 @@ export function AdminDashboard({ user }) {
               <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-yellow-100 dark:border-slate-800 flex items-center justify-between">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Puntos de Backup Guardados ({backups.length})
+                    {t('backup.savedTitle')} ({backups.length})
                   </h3>
                   <button
                     type="button"
@@ -4316,10 +4316,10 @@ export function AdminDashboard({ user }) {
                   </div>
                   <div>
                     <h3 className="font-bold text-slate-900 dark:text-white">
-                      Modo de Nodo (Master / Agente)
+                      {t('nodeMode.title')}
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Modos mutuamente excluyentes: esta instancia opera como Standalone (ambos inactivos), Master (administra hosts remotos) o Agente (expone canal gRPC cifrado). Al activar uno se desactiva automáticamente el otro.
+                      {t('nodeMode.desc')}
                     </p>
                   </div>
                 </div>
@@ -4328,10 +4328,10 @@ export function AdminDashboard({ user }) {
                   <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between gap-3">
                     <div>
                       <p className="text-sm font-bold text-slate-900 dark:text-white">
-                        Modo Master
+                        {t('nodeMode.masterTitle')}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Habilita la sección Remotos para adicionar y gestionar hosts remotos.
+                        {t('nodeMode.masterDesc')}
                       </p>
                     </div>
                     <button
@@ -4352,10 +4352,10 @@ export function AdminDashboard({ user }) {
                   <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between gap-3">
                     <div>
                       <p className="text-sm font-bold text-slate-900 dark:text-white">
-                        Modo Agente (gRPC :{nodeMode.grpcPort || 50051})
+                        {t('nodeMode.agentTitle')} (gRPC :{nodeMode.grpcPort || 50051})
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Abre un canal continuo gRPC sobre HTTP/2 cifrado con AES-256-GCM y llave compartida para que un Master administre este host.
+                        {t('nodeMode.agentDesc')}
                       </p>
                     </div>
                     <button
@@ -4378,7 +4378,7 @@ export function AdminDashboard({ user }) {
                   <div className="rounded-xl bg-slate-950 text-slate-100 border border-yellow-400/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="min-w-0">
                       <span className="text-[11px] uppercase font-bold text-yellow-400 block">
-                        Token de Agente (para registrar este nodo en un Master)
+                        {t('nodeMode.tokenLabel')}
                       </span>
                       <code className="font-mono text-xs text-emerald-300 break-all select-all">
                         {nodeMode.agentToken}
@@ -4389,7 +4389,7 @@ export function AdminDashboard({ user }) {
                       onClick={() => handleUpdateNodeMode({ regenerateToken: true })}
                       className="shrink-0 px-3.5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
                     >
-                      Regenerar Token
+                      {t('nodeMode.regenerateBtn')}
                     </button>
                   </div>
                 )}

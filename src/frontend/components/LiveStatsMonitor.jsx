@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useI18n } from '../i18n/I18nContext.jsx';
 import { ActivityIcon, PlayIcon, StopIcon } from './Icons.jsx';
 
 function MiniSparkline({ values = [] }) {
@@ -28,6 +29,7 @@ function MiniSparkline({ values = [] }) {
 }
 
 export function LiveStatsMonitor({ hostId }) {
+  const { t } = useI18n();
   const [connected, setConnected] = useState(false);
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
@@ -140,7 +142,7 @@ export function LiveStatsMonitor({ hostId }) {
   if (!hostId) {
     return (
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-yellow-300 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-        Conecta un Host Docker primero para iniciar el stream de estadísticas en vivo.
+        {t('monitor.noHost')}
       </div>
     );
   }
@@ -161,10 +163,10 @@ export function LiveStatsMonitor({ hostId }) {
                 connected && !paused ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
               }`}
             />
-            {paused ? 'PAUSADO' : connected ? 'STREAM EN VIVO' : 'CONECTANDO...'}
+            {paused ? t('monitor.paused') : connected ? t('monitor.streaming') : t('monitor.connecting')}
           </span>
           <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-            {list.length} contenedor(es) activos · docker stats --stream
+            {list.length} {t('monitor.activeContainers')} · docker stats --stream
           </span>
         </div>
 
@@ -174,7 +176,7 @@ export function LiveStatsMonitor({ hostId }) {
           className="px-3.5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
         >
           {paused ? <PlayIcon className="w-3.5 h-3.5" /> : <StopIcon className="w-3.5 h-3.5" />}
-          {paused ? 'Reanudar stream' : 'Pausar stream'}
+          {paused ? t('monitor.resumeBtn') : t('monitor.pauseBtn')}
         </button>
       </section>
 
@@ -182,7 +184,7 @@ export function LiveStatsMonitor({ hostId }) {
       <section className="space-y-3 md:hidden">
         {list.length === 0 ? (
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
-            No hay contenedores en ejecución para monitorear en stream.
+            {t('monitor.empty')}
           </div>
         ) : (
           list.map((c) => {
@@ -257,14 +259,14 @@ export function LiveStatsMonitor({ hostId }) {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-200 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
-                <th className="px-4 py-3">Contenedor</th>
-                <th className="px-4 py-3">CPU %</th>
-                <th className="px-4 py-3">Tendencia CPU</th>
-                <th className="px-4 py-3">Min / Prom / Max</th>
-                <th className="px-4 py-3">Memoria (RAM)</th>
-                <th className="px-4 py-3">Red (RX / TX)</th>
-                <th className="px-4 py-3">Disco (R / W)</th>
-                <th className="px-4 py-3 text-right">PIDs</th>
+                <th className="px-4 py-3">{t('monitor.colContainer')}</th>
+                <th className="px-4 py-3">{t('monitor.colCpu')}</th>
+                <th className="px-4 py-3">{t('monitor.colTrend')}</th>
+                <th className="px-4 py-3">{t('monitor.colMinAvgMax')}</th>
+                <th className="px-4 py-3">{t('monitor.colRam')}</th>
+                <th className="px-4 py-3">{t('monitor.colNet')}</th>
+                <th className="px-4 py-3">{t('monitor.colDisk')}</th>
+                <th className="px-4 py-3 text-right">{t('monitor.colPids')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 text-xs font-mono">
@@ -274,7 +276,7 @@ export function LiveStatsMonitor({ hostId }) {
                     colSpan={8}
                     className="px-5 py-8 text-center font-sans text-sm text-slate-500 dark:text-slate-400"
                   >
-                    No hay contenedores en ejecución para monitorear en stream.
+                    {t('monitor.empty')}
                   </td>
                 </tr>
               ) : (
