@@ -229,6 +229,12 @@ export function AdminDashboard({ user }) {
     networkKb: '100'
   });
   const [nativeCursors, setNativeCursors] = useState([]);
+  const [logChannels, setLogChannels] = useState({
+    app: false,
+    docker: false,
+    health: false,
+    cron: false
+  });
   const [nativeRetentionMode, setNativeRetentionMode] = useState('unlimited');
   const [nativeHistoricalComplete, setNativeHistoricalComplete] = useState(false);
   const [nativeStartDate, setNativeStartDate] = useState('');
@@ -450,6 +456,29 @@ export function AdminDashboard({ user }) {
     }, 350);
     return () => window.clearTimeout(tId);
   }, [networkSearch, selectedHostId]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    api
+      .getLogChannels()
+      .then((res) => {
+        if (res?.data) setLogChannels(res.data);
+      })
+      .catch(() => {});
+  }, [isAdmin]);
+
+  async function handleToggleLogChannel(channel) {
+    try {
+      const nextVal = !logChannels[channel];
+      const res = await api.updateLogChannels({ [channel]: nextVal });
+      if (res?.data) setLogChannels(res.data);
+      toast.success(
+        `Log ${channel.toUpperCase()} ${nextVal ? 'activado' : 'detenido'}`
+      );
+    } catch (err) {
+      setError(err.message);
+    }
+  }
 
   useEffect(() => {
     loadData();
@@ -5130,6 +5159,48 @@ export function AdminDashboard({ user }) {
                     )}
                   </div>
                 </div>
+
+                {isAdmin && (
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold text-slate-900 dark:text-white">
+                        Control de logs del sistema (por defecto todos detenidos al iniciar)
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Activa o detiene individualmente la escritura en disco de cada canal de log.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {[
+                        { key: 'app', label: 'App' },
+                        { key: 'docker', label: 'Docker' },
+                        { key: 'health', label: 'Health' },
+                        { key: 'cron', label: 'Cron' }
+                      ].map((ch) => {
+                        const active = Boolean(logChannels[ch.key]);
+                        return (
+                          <button
+                            key={ch.key}
+                            type="button"
+                            onClick={() => handleToggleLogChannel(ch.key)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                              active
+                                ? 'bg-yellow-400 text-slate-900'
+                                : 'bg-slate-200 dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                active ? 'bg-emerald-700' : 'bg-slate-400'
+                              }`}
+                            />
+                            {ch.label}: {active ? t('settings.active') : t('settings.inactive')}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">

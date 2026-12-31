@@ -6,7 +6,8 @@ export class CronLogService extends DailyFileLogger {
     super({
       logDir,
       prefix: 'cron',
-      getRetentionDays: () => settingsRepository.getRetentionDays()
+      getRetentionDays: () => settingsRepository.getRetentionDays(),
+      isEnabled: () => settingsRepository?.get('log_enabled_cron', 'false') === 'true'
     });
   }
 

@@ -6,7 +6,8 @@ export class DockerLogService extends DailyFileLogger {
     super({
       logDir,
       prefix: 'docker',
-      getRetentionDays: () => settingsRepository.getRetentionDays()
+      getRetentionDays: () => settingsRepository.getRetentionDays(),
+      isEnabled: () => settingsRepository?.get('log_enabled_docker', 'false') === 'true'
     });
   }
 

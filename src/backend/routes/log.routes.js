@@ -103,6 +103,32 @@ export async function logRoutes(fastify) {
   );
 
   fastify.get(
+    '/channels',
+    { preHandler: [fastify.requireAdmin] },
+    controller.getLogChannels
+  );
+
+  fastify.post(
+    '/channels',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            app: { type: 'boolean' },
+            docker: { type: 'boolean' },
+            health: { type: 'boolean' },
+            cron: { type: 'boolean' }
+          }
+        }
+      }
+    },
+    controller.updateLogChannels
+  );
+
+  fastify.get(
     '/stats-tolerance',
     { preHandler: [fastify.requireAdmin] },
     controller.getStatsTolerance

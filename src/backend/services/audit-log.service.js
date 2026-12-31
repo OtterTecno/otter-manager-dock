@@ -6,7 +6,8 @@ export class AuditLogService extends DailyFileLogger {
     super({
       logDir,
       prefix: 'app',
-      getRetentionDays: () => settingsRepository.getRetentionDays()
+      getRetentionDays: () => settingsRepository.getRetentionDays(),
+      isEnabled: () => settingsRepository?.get('log_enabled_app', 'false') === 'true'
     });
   }
 

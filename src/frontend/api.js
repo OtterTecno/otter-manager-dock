@@ -251,6 +251,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
+  getLogChannels: () => request('/api/logs/channels'),
+  updateLogChannels: (payload) =>
+    request('/api/logs/channels', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
   getNativeLogCursors: () => request('/api/logs/native-cursors'),
   resetNativeLogCursors: (fromDate = '') =>
     request('/api/logs/native-cursors/reset', {

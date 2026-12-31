@@ -41,7 +41,7 @@ function formatAuditTimestamps(date = new Date()) {
  * Extend or instantiate this class for any log domain (health, auth, containers, audit, etc.).
  */
 export class DailyFileLogger {
-  constructor({ logDir, prefix, getRetentionDays }) {
+  constructor({ logDir, prefix, getRetentionDays, isEnabled }) {
     if (!PREFIX_PATTERN.test(prefix)) {
       throw new Error(`Invalid log prefix: ${prefix}`);
     }
@@ -49,6 +49,7 @@ export class DailyFileLogger {
     this.logDir = path.resolve(logDir);
     this.prefix = prefix;
     this.getRetentionDaysFn = getRetentionDays || (() => 7);
+    this.isEnabledFn = typeof isEnabled === 'function' ? isEnabled : () => false;
     this.filePattern = new RegExp(`^${prefix}-(\\d{4}-\\d{2}-\\d{2})\\.log(\\.tar\\.gz)?$`);
     this.plainLogPattern = new RegExp(`^${prefix}-(\\d{4}-\\d{2}-\\d{2})\\.log$`);
     this.lastPruneAt = 0;
@@ -56,7 +57,14 @@ export class DailyFileLogger {
     if (!fs.existsSync(this.logDir)) {
       fs.mkdirSync(this.logDir, { recursive: true });
     }
-    this.ensureTodayFile();
+  }
+
+  isEnabled() {
+    try {
+      return Boolean(this.isEnabledFn());
+    } catch {
+      return false;
+    }
   }
 
   getRetentionDays() {
@@ -81,6 +89,9 @@ export class DailyFileLogger {
   }
 
   write(level, payload = {}) {
+    if (!this.isEnabled()) {
+      return null;
+    }
     const auditTime = formatAuditTimestamps(new Date());
     const entry = {
       timestamp: auditTime.timestamp,

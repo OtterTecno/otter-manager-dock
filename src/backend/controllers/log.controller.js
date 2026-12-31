@@ -164,6 +164,34 @@ export function createLogController({ healthLogService, loggers = [] }) {
       return reply.code(200).send({ data });
     },
 
+    async getLogChannels(request, reply) {
+      const settings = request.server.settingsRepository;
+      const data = {
+        app: settings?.get('log_enabled_app', 'false') === 'true',
+        docker: settings?.get('log_enabled_docker', 'false') === 'true',
+        health: settings?.get('log_enabled_health', 'false') === 'true',
+        cron: settings?.get('log_enabled_cron', 'false') === 'true'
+      };
+      return reply.code(200).send({ data });
+    },
+
+    async updateLogChannels(request, reply) {
+      const settings = request.server.settingsRepository;
+      const body = request.body || {};
+      for (const ch of ['app', 'docker', 'health', 'cron']) {
+        if (typeof body[ch] === 'boolean') {
+          settings?.set(`log_enabled_${ch}`, body[ch] ? 'true' : 'false');
+        }
+      }
+      const data = {
+        app: settings?.get('log_enabled_app', 'false') === 'true',
+        docker: settings?.get('log_enabled_docker', 'false') === 'true',
+        health: settings?.get('log_enabled_health', 'false') === 'true',
+        cron: settings?.get('log_enabled_cron', 'false') === 'true'
+      };
+      return reply.code(200).send({ data });
+    },
+
     async updateStatsTolerance(request, reply) {
       const statsLogger = loggers.find((l) => typeof l.setTolerances === 'function');
       const data = statsLogger

@@ -29,7 +29,7 @@ export class JobRepository extends BaseRepository {
         name: 'Verificación de conexión de Hosts',
         description:
           'Comprueba periódicamente si cada host Docker registrado responde y actualiza su estado.',
-        enabled: 1,
+        enabled: 0,
         intervalSeconds: 30
       },
       {
@@ -37,7 +37,7 @@ export class JobRepository extends BaseRepository {
         name: 'Compresión diaria de logs (.tar.gz)',
         description:
           'Se ejecuta a las 00:00 para comprimir los logs rotativos de días anteriores en .tar.gz y aplicar la retención.',
-        enabled: 1,
+        enabled: 0,
         intervalSeconds: 86400
       },
       {

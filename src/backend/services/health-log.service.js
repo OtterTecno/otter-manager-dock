@@ -6,7 +6,8 @@ export class HealthLogService extends DailyFileLogger {
     super({
       logDir,
       prefix: 'health',
-      getRetentionDays: () => settingsRepository.getRetentionDays()
+      getRetentionDays: () => settingsRepository.getRetentionDays(),
+      isEnabled: () => settingsRepository?.get('log_enabled_health', 'false') === 'true'
     });
     this.settingsRepository = settingsRepository;
   }
