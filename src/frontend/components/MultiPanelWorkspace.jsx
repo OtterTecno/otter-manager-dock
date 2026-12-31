@@ -8,7 +8,9 @@ import {
   TrashIcon,
   LinkIcon,
   UnlinkIcon,
-  CheckIcon
+  CheckIcon,
+  SearchIcon,
+  ActivityIcon
 } from './Icons.jsx';
 
 const STORAGE_KEY = 'otter_saved_workspaces_v3';
@@ -85,6 +87,121 @@ function stripAnsi(str) {
   return String(str || '').replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, '');
 }
 
+function ContainerPicker({ containers, value, onChange }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapRef = useRef(null);
+  const inputRef = useRef(null);
+
+  const selected = containers.find((c) => c.id === value) || null;
+  const sorted = [...containers].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  );
+  const filtered = query.trim()
+    ? sorted.filter(
+        (c) =>
+          c.name.toLowerCase().includes(query.trim().toLowerCase()) ||
+          String(c.status || '').toLowerCase().includes(query.trim().toLowerCase())
+      )
+    : sorted;
+
+  useEffect(() => {
+    if (!open) return undefined;
+    window.setTimeout(() => inputRef.current?.focus(), 20);
+    const onDocClick = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} className="relative min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-semibold text-slate-800 dark:text-white flex items-center justify-between gap-2 cursor-pointer hover:border-yellow-400 transition"
+      >
+        <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+          {selected && (
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                selected.status === 'running' ? 'bg-emerald-500' : 'bg-slate-400'
+              }`}
+            />
+          )}
+          <span className="truncate">
+            {selected ? selected.name : t('workspace.selectContainer')}
+          </span>
+        </span>
+        <span className="text-[10px] text-slate-400 shrink-0">▾</span>
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 top-full mt-1 z-40 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl overflow-hidden min-w-[200px]">
+          <div className="p-1.5 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5">
+            <SearchIcon className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('workspace.filterContainer')}
+              className="w-full bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none py-0.5"
+            />
+          </div>
+          <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
+            {filtered.length === 0 ? (
+              <p className="px-3 py-2.5 text-[11px] text-slate-400 text-center">
+                {t('workspace.noMatchingContainers')}
+              </p>
+            ) : (
+              filtered.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    onChange(c.id);
+                    setOpen(false);
+                    setQuery('');
+                  }}
+                  className={`w-full px-2.5 py-1.5 text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition ${
+                    c.id === value
+                      ? 'bg-yellow-400/20 text-slate-900 dark:text-yellow-300 font-bold'
+                      : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        c.status === 'running' ? 'bg-emerald-500' : 'bg-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">{c.name}</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                    {c.status}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TiledPanel({
   index,
   panel,
@@ -103,10 +220,37 @@ function TiledPanel({
   const [ttyOutput, setTtyOutput] = useState('');
   const [shell, setShell] = useState('sh');
   const [user, setUser] = useState('root');
+  const [showResources, setShowResources] = useState(false);
+  const [stats, setStats] = useState(null);
   const wsRef = useRef(null);
   const boxRef = useRef(null);
 
   const selectedContainer = containers.find((c) => c.id === panel.containerId) || null;
+
+  // Live Resource Stats Polling (only when user enables the Resources icon)
+  useEffect(() => {
+    if (!showResources || !hostId || !panel.containerId || selectedContainer?.status !== 'running') {
+      setStats(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const fetchStats = async () => {
+      try {
+        const res = await api.getHostContainerStats(hostId, panel.containerId);
+        if (!cancelled) setStats(res.data || null);
+      } catch {
+        if (!cancelled) setStats(null);
+      }
+    };
+
+    fetchStats();
+    const timer = window.setInterval(fetchStats, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [showResources, hostId, panel.containerId, selectedContainer?.status]);
 
   // Live Logs Polling (strictly capped to last 500 lines)
   useEffect(() => {
@@ -236,24 +380,31 @@ function TiledPanel({
             <span className="px-1.5 py-0.5 rounded bg-yellow-400 text-slate-900 font-mono text-[10px] font-black shrink-0">
               #{index + 1}
             </span>
-            <select
+            <ContainerPicker
+              containers={containers}
               value={panel.containerId}
-              onChange={(e) => {
+              onChange={(nextId) => {
                 setWsConnected(false);
-                onChange({ ...panel, containerId: e.target.value });
+                onChange({ ...panel, containerId: nextId });
               }}
-              className="min-w-0 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-yellow-400"
-            >
-              <option value="">{t('workspace.selectContainer')}</option>
-              {containers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.status})
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <div className="inline-flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              title={t('workspace.showResources')}
+              aria-label={t('workspace.showResources')}
+              disabled={!panel.containerId}
+              onClick={() => setShowResources((prev) => !prev)}
+              className={`p-1 cursor-pointer disabled:opacity-35 transition ${
+                showResources
+                  ? 'text-emerald-500'
+                  : 'text-slate-400 hover:text-yellow-500'
+              }`}
+            >
+              <ActivityIcon className="w-4 h-4" />
+            </button>
             <button
               type="button"
               title="Logs"
@@ -303,6 +454,38 @@ function TiledPanel({
             </button>
           </div>
         </div>
+
+        {/* Live Resources Bar (CPU, RAM, Network, Disk) */}
+        {showResources && panel.containerId && (
+          <div className="px-2.5 py-2 bg-slate-50 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono shrink-0">
+            <div className="min-w-0">
+              <span className="text-[10px] text-slate-400 block">CPU</span>
+              <span className="font-bold text-yellow-500">
+                {stats ? `${Number(stats.cpuPercent || 0).toFixed(2)}%` : '—'}
+              </span>
+            </div>
+            <div className="min-w-0">
+              <span className="text-[10px] text-slate-400 block">RAM</span>
+              <span className="font-bold text-emerald-500 truncate block">
+                {stats
+                  ? `${Number(stats.memoryPercent || 0).toFixed(1)}% · ${stats.memoryUsed}`
+                  : '—'}
+              </span>
+            </div>
+            <div className="min-w-0">
+              <span className="text-[10px] text-slate-400 block">{t('monitor.netLabel')}</span>
+              <span className="text-slate-700 dark:text-slate-200 truncate block">
+                {stats ? `${stats.networkRx} / ${stats.networkTx}` : '—'}
+              </span>
+            </div>
+            <div className="min-w-0">
+              <span className="text-[10px] text-slate-400 block">{t('monitor.diskLabel')}</span>
+              <span className="text-slate-700 dark:text-slate-200 truncate block">
+                {stats ? `${stats.diskRead} / ${stats.diskWrite}` : '—'}
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Terminal Controls */}
         {panel.mode === 'terminal' && !readOnly && panel.containerId && (
