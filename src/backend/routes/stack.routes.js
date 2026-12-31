@@ -56,39 +56,51 @@ export async function stackRoutes(fastify) {
         description = '',
         deployNow = false
       } = request.body;
-      const saved = await stackService.saveStack({
-        name,
-        hostId,
-        composeYaml,
-        envVars,
-        description,
-        createdBy: request.user?.email || 'admin'
-      });
+      try {
+        const saved = await stackService.saveStack({
+          name,
+          hostId,
+          composeYaml,
+          envVars,
+          description,
+          createdBy: request.user?.email || 'admin'
+        });
 
-      request.server.auditLogService?.writeAudit({
-        level: 'info',
-        action: saved.updated ? 'STACK_UPDATED' : 'STACK_CREATED',
-        user: request.user?.email,
-        ip: request.ip,
-        message: `Stack ${saved.updated ? 'actualizado' : 'creado'}: ${saved.name}`
-      });
-
-      let deployResult = null;
-      if (deployNow) {
-        deployResult = await stackService.deployStack(saved.id);
+        const secretEnvCount = (saved.envVars || []).filter((e) => e.isSecret).length;
         request.server.auditLogService?.writeAudit({
           level: 'info',
-          action: 'STACK_DEPLOYED',
+          action: saved.updated ? 'STACK_UPDATED' : 'STACK_CREATED',
           user: request.user?.email,
           ip: request.ip,
-          message: `Stack desplegado: ${saved.name} (${deployResult.servicesCount} servicio(s))`
+          message: `Stack ${saved.updated ? 'actualizado' : 'creado'}: ${saved.name} (${(saved.envVars || []).length} env, ${secretEnvCount} secreto(s) Vault)`
         });
-      }
 
-      return reply.code(saved.updated ? 200 : 201).send({
-        data: saved,
-        deploy: deployResult
-      });
+        let deployResult = null;
+        if (deployNow) {
+          deployResult = await stackService.deployStack(saved.id);
+          request.server.auditLogService?.writeAudit({
+            level: 'info',
+            action: 'STACK_DEPLOYED',
+            user: request.user?.email,
+            ip: request.ip,
+            message: `Stack desplegado: ${saved.name} (${deployResult.servicesCount} servicio(s))`
+          });
+        }
+
+        return reply.code(saved.updated ? 200 : 201).send({
+          data: saved,
+          deploy: deployResult
+        });
+      } catch (err) {
+        request.server.auditLogService?.writeAudit({
+          level: 'error',
+          action: 'STACK_SAVE_DEPLOY_ERROR',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Error en stack "${name}": ${err.message}`
+        });
+        throw err;
+      }
     }
   );
 
@@ -107,15 +119,26 @@ export async function stackRoutes(fastify) {
       }
     },
     async (request, reply) => {
-      const deploy = await stackService.deployStack(request.params.id);
-      request.server.auditLogService?.writeAudit({
-        level: 'info',
-        action: 'STACK_DEPLOYED',
-        user: request.user?.email,
-        ip: request.ip,
-        message: `Stack desplegado: ${deploy.name} (${deploy.servicesCount} servicio(s))`
-      });
-      return reply.code(200).send({ data: deploy });
+      try {
+        const deploy = await stackService.deployStack(request.params.id);
+        request.server.auditLogService?.writeAudit({
+          level: 'info',
+          action: 'STACK_DEPLOYED',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Stack desplegado: ${deploy.name} (${deploy.servicesCount} servicio(s))`
+        });
+        return reply.code(200).send({ data: deploy });
+      } catch (err) {
+        request.server.auditLogService?.writeAudit({
+          level: 'error',
+          action: 'STACK_DEPLOY_ERROR',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Error desplegando stack ${request.params.id}: ${err.message}`
+        });
+        throw err;
+      }
     }
   );
 
@@ -142,18 +165,29 @@ export async function stackRoutes(fastify) {
       }
     },
     async (request, reply) => {
-      const result = await stackService.performStackAction(
-        request.params.id,
-        request.body.action
-      );
-      request.server.auditLogService?.writeAudit({
-        level: 'info',
-        action: `STACK_${request.body.action.toUpperCase()}`,
-        user: request.user?.email,
-        ip: request.ip,
-        message: `Acción "${request.body.action}" en stack ${result.name} (${result.affected} contenedor(es))`
-      });
-      return reply.code(200).send({ data: result });
+      try {
+        const result = await stackService.performStackAction(
+          request.params.id,
+          request.body.action
+        );
+        request.server.auditLogService?.writeAudit({
+          level: 'info',
+          action: `STACK_${request.body.action.toUpperCase()}`,
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Acción "${request.body.action}" en stack ${result.name} (${result.affected} contenedor(es))`
+        });
+        return reply.code(200).send({ data: result });
+      } catch (err) {
+        request.server.auditLogService?.writeAudit({
+          level: 'error',
+          action: `STACK_${request.body.action.toUpperCase()}_ERROR`,
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Error en acción "${request.body.action}" sobre stack ${request.params.id}: ${err.message}`
+        });
+        throw err;
+      }
     }
   );
 
@@ -180,15 +214,26 @@ export async function stackRoutes(fastify) {
     },
     async (request, reply) => {
       const removeContainers = request.query?.removeContainers !== 0;
-      const result = await stackService.deleteStack(request.params.id, { removeContainers });
-      request.server.auditLogService?.writeAudit({
-        level: 'warn',
-        action: 'STACK_DELETED',
-        user: request.user?.email,
-        ip: request.ip,
-        message: `Stack eliminado: ${result.name} (${result.removedContainers} contenedor(es) removidos)`
-      });
-      return reply.code(200).send({ deleted: true, data: result });
+      try {
+        const result = await stackService.deleteStack(request.params.id, { removeContainers });
+        request.server.auditLogService?.writeAudit({
+          level: 'warn',
+          action: 'STACK_DELETED',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Stack eliminado: ${result.name} (${result.removedContainers} contenedor(es) removidos)`
+        });
+        return reply.code(200).send({ deleted: true, data: result });
+      } catch (err) {
+        request.server.auditLogService?.writeAudit({
+          level: 'error',
+          action: 'STACK_DELETE_ERROR',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Error eliminando stack ${request.params.id}: ${err.message}`
+        });
+        throw err;
+      }
     }
   );
 }

@@ -20,6 +20,13 @@ export async function secretRoutes(fastify) {
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const result = vault.list(request.query || {});
+      request.server.auditLogService?.writeAudit({
+        level: 'info',
+        action: 'SECRET_LIST',
+        user: request.user?.email,
+        ip: request.ip,
+        message: `Consulta de secretos del Vault (${result.items.length} secreto(s), namespace=${request.query?.namespace || 'all'})`
+      });
       return reply.code(200).send({
         data: result.items,
         namespaces: result.namespaces
@@ -48,23 +55,34 @@ export async function secretRoutes(fastify) {
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const { namespace = 'global', key, value, description = '' } = request.body;
-      const saved = vault.save({
-        namespace,
-        key,
-        value,
-        description,
-        createdBy: request.user?.email || 'admin'
-      });
+      try {
+        const saved = vault.save({
+          namespace,
+          key,
+          value,
+          description,
+          createdBy: request.user?.email || 'admin'
+        });
 
-      request.server.auditLogService?.writeAudit({
-        level: 'info',
-        action: saved.updated ? 'SECRET_UPDATED' : 'SECRET_CREATED',
-        user: request.user?.email,
-        ip: request.ip,
-        message: `${saved.updated ? 'Secreto actualizado' : 'Secreto creado'}: ${saved.namespace}/${saved.key} (v${saved.version})`
-      });
+        request.server.auditLogService?.writeAudit({
+          level: 'info',
+          action: saved.updated ? 'SECRET_UPDATED' : 'SECRET_CREATED',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `${saved.updated ? 'Secreto actualizado' : 'Secreto creado'}: ${saved.namespace}/${saved.key} (v${saved.version})`
+        });
 
-      return reply.code(saved.updated ? 200 : 201).send({ data: saved });
+        return reply.code(saved.updated ? 200 : 201).send({ data: saved });
+      } catch (err) {
+        request.server.auditLogService?.writeAudit({
+          level: 'error',
+          action: 'SECRET_SAVE_ERROR',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Error guardando secreto ${namespace}/${key}: ${err.message}`
+        });
+        throw err;
+      }
     }
   );
 
@@ -96,23 +114,34 @@ export async function secretRoutes(fastify) {
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const { namespace = 'global', key, value = '', description = '' } = request.body;
-      const updated = vault.updateById(request.params.id, {
-        namespace,
-        key,
-        value,
-        description,
-        changedBy: request.user?.email || 'admin'
-      });
+      try {
+        const updated = vault.updateById(request.params.id, {
+          namespace,
+          key,
+          value,
+          description,
+          changedBy: request.user?.email || 'admin'
+        });
 
-      request.server.auditLogService?.writeAudit({
-        level: 'info',
-        action: 'SECRET_UPDATED',
-        user: request.user?.email,
-        ip: request.ip,
-        message: `Secreto actualizado: ${updated.namespace}/${updated.key} (v${updated.version})`
-      });
+        request.server.auditLogService?.writeAudit({
+          level: 'info',
+          action: 'SECRET_UPDATED',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Secreto actualizado: ${updated.namespace}/${updated.key} (v${updated.version})`
+        });
 
-      return reply.code(200).send({ data: updated });
+        return reply.code(200).send({ data: updated });
+      } catch (err) {
+        request.server.auditLogService?.writeAudit({
+          level: 'error',
+          action: 'SECRET_UPDATE_ERROR',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Error actualizando secreto ${request.params.id}: ${err.message}`
+        });
+        throw err;
+      }
     }
   );
 
@@ -133,6 +162,13 @@ export async function secretRoutes(fastify) {
     async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const versions = vault.listVersions(request.params.id);
+      request.server.auditLogService?.writeAudit({
+        level: 'info',
+        action: 'SECRET_VERSIONS_VIEW',
+        user: request.user?.email,
+        ip: request.ip,
+        message: `Consulta de historial de versiones para secreto ${request.params.id} (${versions.length} versión(es))`
+      });
       return reply.code(200).send({ data: versions });
     }
   );
