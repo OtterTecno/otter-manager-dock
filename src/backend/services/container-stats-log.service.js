@@ -56,10 +56,6 @@ export class ContainerStatsLogService {
     this.settingsRepository = settingsRepository;
     this.getRetentionDaysFn = () => settingsRepository.getRetentionDays();
     this.lastMetricsByContainer = new Map();
-
-    if (!fs.existsSync(this.logDir)) {
-      fs.mkdirSync(this.logDir, { recursive: true });
-    }
   }
 
   getTolerances() {
@@ -145,6 +141,9 @@ export class ContainerStatsLogService {
       throw new Error('Invalid container stats log path');
     }
 
+    if (!fs.existsSync(this.logDir)) {
+      fs.mkdirSync(this.logDir, { recursive: true });
+    }
     fs.appendFileSync(filePath, `${JSON.stringify(entry)}\n`, 'utf8');
     return entry;
   }

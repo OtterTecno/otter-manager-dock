@@ -57,10 +57,6 @@ export class ContainerNativeLogService {
     this.settingsRepository = settingsRepository;
     this.prefix = 'docker-log-nativo';
     this.getRetentionDaysFn = () => settingsRepository.getRetentionDays();
-
-    if (!fs.existsSync(this.logDir)) {
-      fs.mkdirSync(this.logDir, { recursive: true });
-    }
     this.#ensureSchema();
   }
 
@@ -367,6 +363,9 @@ export class ContainerNativeLogService {
       const filePath = path.resolve(this.logDir, path.basename(fileName));
       if (!filePath.startsWith(this.logDir + path.sep)) {
         continue;
+      }
+      if (!fs.existsSync(this.logDir)) {
+        fs.mkdirSync(this.logDir, { recursive: true });
       }
       fs.appendFileSync(filePath, `${serializedLines.join('\n')}\n`, 'utf8');
     }

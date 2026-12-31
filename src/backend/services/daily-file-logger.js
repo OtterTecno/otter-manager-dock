@@ -53,10 +53,6 @@ export class DailyFileLogger {
     this.filePattern = new RegExp(`^${prefix}-(\\d{4}-\\d{2}-\\d{2})\\.log(\\.tar\\.gz)?$`);
     this.plainLogPattern = new RegExp(`^${prefix}-(\\d{4}-\\d{2}-\\d{2})\\.log$`);
     this.lastPruneAt = 0;
-
-    if (!fs.existsSync(this.logDir)) {
-      fs.mkdirSync(this.logDir, { recursive: true });
-    }
   }
 
   isEnabled() {
@@ -91,6 +87,9 @@ export class DailyFileLogger {
   write(level, payload = {}) {
     if (!this.isEnabled()) {
       return null;
+    }
+    if (!fs.existsSync(this.logDir)) {
+      fs.mkdirSync(this.logDir, { recursive: true });
     }
     const auditTime = formatAuditTimestamps(new Date());
     const entry = {
@@ -129,6 +128,7 @@ export class DailyFileLogger {
    * and removes the original `.log` file.
    */
   compressPastLogs() {
+    if (!fs.existsSync(this.logDir)) return 0;
     const todayKey = formatDateKey(new Date());
     const files = fs.readdirSync(this.logDir);
     let compressedCount = 0;
@@ -157,6 +157,7 @@ export class DailyFileLogger {
   }
 
   pruneOldLogs() {
+    if (!fs.existsSync(this.logDir)) return;
     const retentionDays = this.getRetentionDays();
     const cutoff = new Date();
     cutoff.setUTCHours(0, 0, 0, 0);
@@ -179,6 +180,7 @@ export class DailyFileLogger {
   }
 
   read({ filterFn, limit = 50 } = {}) {
+    if (!fs.existsSync(this.logDir)) return [];
     const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 200);
     const files = fs
       .readdirSync(this.logDir)
@@ -211,6 +213,7 @@ export class DailyFileLogger {
   }
 
   listFiles() {
+    if (!fs.existsSync(this.logDir)) return [];
     const files = fs
       .readdirSync(this.logDir)
       .map((f) => path.basename(f))
