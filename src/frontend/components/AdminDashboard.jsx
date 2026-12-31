@@ -1345,15 +1345,6 @@ export function AdminDashboard({ user }) {
               </button>
             </div>
           )}
-
-          <div className="pt-3 mt-3 border-t border-yellow-100 dark:border-slate-800 space-y-1">
-            <div className="px-3.5 py-1.5 text-slate-500 dark:text-slate-400 text-xs">
-              Fastify v5 · ESM
-            </div>
-            <div className="px-3.5 py-1.5 text-slate-500 dark:text-slate-400 text-xs">
-              Node {stats.nodeVersion || '24 LTS'} · SQLite
-            </div>
-          </div>
         </nav>
       </div>
 
