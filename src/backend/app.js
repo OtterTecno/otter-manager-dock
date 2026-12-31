@@ -39,6 +39,7 @@ import { logRoutes } from './routes/log.routes.js';
 import { groupRoutes } from './routes/group.routes.js';
 import { remoteHostRoutes } from './routes/remote-host.routes.js';
 import { agentRoutes } from './agent/agent.routes.js';
+import { GrpcAgentClientPool } from './agent/grpc-agent.client.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -133,7 +134,9 @@ export async function buildApp() {
   fastify.decorate('userService', new UserService(userRepository));
   fastify.decorate('hostService', new HostService(hostRepository, healthLogService));
   fastify.decorate('groupService', new GroupService(groupRepository));
+  const grpcAgentClient = new GrpcAgentClientPool();
   fastify.decorate('remoteHostRepository', new RemoteHostRepository(db));
+  fastify.decorate('grpcAgentClient', grpcAgentClient);
   fastify.decorate('settingsRepository', settingsRepository);
   fastify.decorate('schedulerService', schedulerService);
   fastify.decorate('healthLogService', healthLogService);
@@ -149,6 +152,7 @@ export async function buildApp() {
 
   fastify.addHook('onClose', async () => {
     schedulerService.stopAll();
+    grpcAgentClient.closeAll();
     db.close();
   });
 

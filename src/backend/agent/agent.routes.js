@@ -1,34 +1,52 @@
 // ESM
 import crypto from 'node:crypto';
 import { fetchDockerHostInfo } from '../services/docker-client.service.js';
-
-function timingSafeEquals(a, b) {
-  const bufA = Buffer.from(String(a || ''));
-  const bufB = Buffer.from(String(b || ''));
-  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
+import { GrpcAgentServer } from './grpc-agent.server.js';
+import { timingSafeKeyEquals } from './grpc-crypto.util.js';
 
 /**
  * Built-in Agent & Master Mode module inside the backend.
- * - Agent Mode: exposes `/api/agent/health` protected by Bearer token so a Master node can monitor/manage this host.
- * - Master Mode: enables managing Remote Hosts from this instance.
+ * - Agent Mode: runs an encrypted gRPC over HTTP/2 server (default port 50051) protected by shared key + AES-256-GCM.
+ * - Master Mode: enables managing Remote Hosts via the persistent gRPC channel.
  */
 export async function agentRoutes(fastify) {
   const settings = fastify.settingsRepository;
+  const grpcPort = Number(process.env.AGENT_GRPC_PORT || 50051);
 
   function getNodeConfig() {
     const masterModeEnabled = settings.get('master_mode_enabled') === '1';
-    const agentModeEnabled = settings.get('agent_mode_enabled') === '1';
+    let agentModeEnabled = settings.get('agent_mode_enabled') === '1';
+    if (masterModeEnabled && agentModeEnabled) {
+      // Mutually exclusive safeguard
+      agentModeEnabled = false;
+      settings.set('agent_mode_enabled', '0');
+    }
     let agentToken = settings.get('agent_mode_token') || '';
-    if (!agentToken) {
-      agentToken = `otter_agt_${crypto.randomBytes(20).toString('hex')}`;
+    if (!agentToken || agentToken.length < 100) {
+      agentToken = `otter_key_${crypto.randomBytes(64).toString('hex')}`;
       settings.set('agent_mode_token', agentToken);
     }
-    return { masterModeEnabled, agentModeEnabled, agentToken };
+    return { masterModeEnabled, agentModeEnabled, agentToken, grpcPort };
   }
 
-  // Admin: read Master / Agent mode configuration
+  const grpcServer = new GrpcAgentServer({
+    port: grpcPort,
+    host: '0.0.0.0',
+    getConfig: getNodeConfig,
+    logger: fastify.log
+  });
+
+  if (getNodeConfig().agentModeEnabled) {
+    await grpcServer.start().catch((err) => {
+      fastify.log.error({ err }, 'Failed to start gRPC Agent Server on boot');
+    });
+  }
+
+  fastify.addHook('onClose', async () => {
+    await grpcServer.stop();
+  });
+
+  // Admin/Auditor: read Master / Agent mode configuration
   fastify.get(
     '/config',
     { preHandler: [fastify.requireRoles(['admin', 'auditor'])] },
@@ -38,13 +56,18 @@ export async function agentRoutes(fastify) {
         data: {
           masterModeEnabled: cfg.masterModeEnabled,
           agentModeEnabled: cfg.agentModeEnabled,
-          agentToken: request.user?.role === 'admin' ? cfg.agentToken : `${cfg.agentToken.slice(0, 8)}••••••••`
+          grpcPort: cfg.grpcPort,
+          grpcRunning: grpcServer.isRunning(),
+          agentToken:
+            request.user?.role === 'admin'
+              ? cfg.agentToken
+              : `${cfg.agentToken.slice(0, 8)}••••••••`
         }
       });
     }
   );
 
-  // Admin: update Master / Agent mode configuration
+  // Admin: update Master / Agent mode configuration (starts/stops gRPC server dynamically)
   fastify.post(
     '/config',
     {
@@ -64,14 +87,30 @@ export async function agentRoutes(fastify) {
     async (request, reply) => {
       const { masterModeEnabled, agentModeEnabled, regenerateToken } = request.body || {};
 
+      if (masterModeEnabled === true && agentModeEnabled === true) {
+        return reply
+          .code(400)
+          .send({ error: 'Un nodo no puede ser Master y Agente al mismo tiempo.' });
+      }
+
       if (typeof masterModeEnabled === 'boolean') {
         settings.set('master_mode_enabled', masterModeEnabled ? '1' : '0');
+        if (masterModeEnabled) {
+          settings.set('agent_mode_enabled', '0');
+          await grpcServer.stop();
+        }
       }
       if (typeof agentModeEnabled === 'boolean') {
         settings.set('agent_mode_enabled', agentModeEnabled ? '1' : '0');
+        if (agentModeEnabled) {
+          settings.set('master_mode_enabled', '0');
+          await grpcServer.start();
+        } else {
+          await grpcServer.stop();
+        }
       }
       if (regenerateToken) {
-        settings.set('agent_mode_token', `otter_agt_${crypto.randomBytes(20).toString('hex')}`);
+        settings.set('agent_mode_token', `otter_key_${crypto.randomBytes(64).toString('hex')}`);
       }
 
       const cfg = getNodeConfig();
@@ -80,14 +119,19 @@ export async function agentRoutes(fastify) {
         action: 'NODE_MODE_CONFIG',
         user: request.user?.email,
         ip: request.ip,
-        message: `Modo nodo actualizado: Master=${cfg.masterModeEnabled ? 'ON' : 'OFF'}, Agente=${cfg.agentModeEnabled ? 'ON' : 'OFF'}${regenerateToken ? ' (token regenerado)' : ''}`
+        message: `Modo nodo actualizado: Master=${cfg.masterModeEnabled ? 'ON' : 'OFF'}, Agente gRPC=${cfg.agentModeEnabled ? `ON (:${cfg.grpcPort})` : 'OFF'}${regenerateToken ? ' (llave regenerada)' : ''}`
       });
 
-      return reply.code(200).send({ data: cfg });
+      return reply.code(200).send({
+        data: {
+          ...cfg,
+          grpcRunning: grpcServer.isRunning()
+        }
+      });
     }
   );
 
-  // External Master -> Agent health endpoint (authenticated by Bearer token, no session cookie needed)
+  // HTTP fallback health check (still authenticated by shared key)
   fastify.get('/health', async (request, reply) => {
     const cfg = getNodeConfig();
     if (!cfg.agentModeEnabled) {
@@ -96,8 +140,8 @@ export async function agentRoutes(fastify) {
 
     const authHeader = request.headers.authorization || '';
     const provided = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    if (!timingSafeEquals(provided, cfg.agentToken)) {
-      return reply.code(401).send({ ok: false, error: 'Token de agente inválido' });
+    if (!timingSafeKeyEquals(provided, cfg.agentToken)) {
+      return reply.code(401).send({ ok: false, error: 'Llave de agente inválida' });
     }
 
     try {
@@ -108,7 +152,8 @@ export async function agentRoutes(fastify) {
       });
       return reply.code(200).send({
         ok: true,
-        agent: 'otter-dock-agent',
+        agent: 'otter-dock-grpc-agent',
+        grpcPort: cfg.grpcPort,
         ...info,
         timestamp: new Date().toISOString()
       });

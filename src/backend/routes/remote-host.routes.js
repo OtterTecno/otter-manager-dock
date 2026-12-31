@@ -1,11 +1,12 @@
 // ESM
 export async function remoteHostRoutes(fastify) {
   const repo = fastify.remoteHostRepository;
+  const grpcClient = fastify.grpcAgentClient;
 
   fastify.addHook('preHandler', async (_request, reply) => {
     if (fastify.settingsRepository?.get('master_mode_enabled') !== '1') {
       return reply.code(403).send({
-        error: 'Modo Master desactivado. Actívalo en Configuración para gestionar hosts remotos.'
+        error: 'Modo Master desactivado. Actívalo en Modo de Nodo para gestionar hosts remotos.'
       });
     }
   });
@@ -26,12 +27,12 @@ export async function remoteHostRoutes(fastify) {
       schema: {
         body: {
           type: 'object',
-          required: ['name', 'agentUrl'],
+          required: ['name', 'agentUrl', 'agentToken'],
           additionalProperties: false,
           properties: {
             name: { type: 'string', minLength: 2, maxLength: 80 },
-            agentUrl: { type: 'string', minLength: 8, maxLength: 250, pattern: '^https?://' },
-            agentToken: { type: 'string', maxLength: 160 }
+            agentUrl: { type: 'string', minLength: 8, maxLength: 250, pattern: '^(grpc|https?)://' },
+            agentToken: { type: 'string', minLength: 32, maxLength: 512 }
           }
         }
       }
@@ -44,7 +45,7 @@ export async function remoteHostRoutes(fastify) {
           action: 'REMOTE_HOST_CREATE',
           user: request.user?.email,
           ip: request.ip,
-          message: `Host remoto registrado (agente): ${created.name} (${created.agentUrl})`
+          message: `Host remoto gRPC registrado: ${created.name} (${created.agentUrl})`
         });
         return reply.code(201).send({ data: created });
       } catch (err) {
@@ -76,32 +77,119 @@ export async function remoteHostRoutes(fastify) {
         return reply.code(404).send({ error: 'Host remoto no encontrado' });
       }
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 4000);
-        const res = await fetch(`${host.agentUrl}/api/agent/health`, {
-          headers: { Authorization: `Bearer ${host.agentToken}` },
-          signal: controller.signal
+        const health = await grpcClient.call({
+          agentUrl: host.agentUrl,
+          agentToken: host.agentToken,
+          method: 'Health'
         });
-        clearTimeout(timeout);
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok || !body.ok) {
-          await repo.updateCheck(host.id, { status: 'disconnected', metrics: null });
-          return reply.code(502).send({ error: body.error || `Agente respondió ${res.status}` });
-        }
-        const updated = await repo.updateCheck(host.id, { status: 'connected', metrics: body });
+        const updated = await repo.updateCheck(host.id, { status: 'connected', metrics: health });
         fastify.auditLogService?.writeAudit({
           level: 'info',
-          action: 'REMOTE_HOST_TEST',
+          action: 'REMOTE_HOST_GRPC_TEST',
           user: request.user?.email,
           ip: request.ip,
-          message: `Conexión verificada con agente remoto ${host.name} (${host.agentUrl})`
+          message: `Canal gRPC cifrado verificado con ${host.name} (${host.agentUrl})`
         });
         return reply.code(200).send({ data: updated });
       } catch (err) {
         await repo.updateCheck(host.id, { status: 'disconnected', metrics: null });
-        return reply
-          .code(502)
-          .send({ error: `No se pudo conectar con el agente remoto: ${err.message}` });
+        return reply.code(502).send({ error: err.message });
+      }
+    }
+  );
+
+  fastify.get(
+    '/:id/containers',
+    { preHandler: [fastify.requireRoles(['admin', 'auditor'])] },
+    async (request, reply) => {
+      const host = await repo.findById(request.params.id, true);
+      if (!host) return reply.code(404).send({ error: 'Host remoto no encontrado' });
+      try {
+        const res = await grpcClient.call({
+          agentUrl: host.agentUrl,
+          agentToken: host.agentToken,
+          method: 'ListContainers'
+        });
+        return reply.code(200).send({ data: res.containers || [] });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    }
+  );
+
+  fastify.post(
+    '/:id/containers/:containerId/action',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['action'],
+          additionalProperties: false,
+          properties: {
+            action: { type: 'string', enum: ['start', 'stop', 'restart'] }
+          }
+        }
+      }
+    },
+    async (request, reply) => {
+      const host = await repo.findById(request.params.id, true);
+      if (!host) return reply.code(404).send({ error: 'Host remoto no encontrado' });
+      try {
+        await grpcClient.call({
+          agentUrl: host.agentUrl,
+          agentToken: host.agentToken,
+          method: 'ContainerAction',
+          payload: { containerId: request.params.containerId, action: request.body.action }
+        });
+        fastify.auditLogService?.writeAudit({
+          level: 'info',
+          action: 'REMOTE_CONTAINER_ACTION',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `gRPC ${host.name}: ${request.body.action} en contenedor ${request.params.containerId.slice(0, 12)}`
+        });
+        return reply.code(200).send({ ok: true });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    }
+  );
+
+  fastify.get(
+    '/:id/images',
+    { preHandler: [fastify.requireRoles(['admin', 'auditor'])] },
+    async (request, reply) => {
+      const host = await repo.findById(request.params.id, true);
+      if (!host) return reply.code(404).send({ error: 'Host remoto no encontrado' });
+      try {
+        const res = await grpcClient.call({
+          agentUrl: host.agentUrl,
+          agentToken: host.agentToken,
+          method: 'ListImages'
+        });
+        return reply.code(200).send({ data: res.images || [] });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
+      }
+    }
+  );
+
+  fastify.get(
+    '/:id/networks',
+    { preHandler: [fastify.requireRoles(['admin', 'auditor'])] },
+    async (request, reply) => {
+      const host = await repo.findById(request.params.id, true);
+      if (!host) return reply.code(404).send({ error: 'Host remoto no encontrado' });
+      try {
+        const res = await grpcClient.call({
+          agentUrl: host.agentUrl,
+          agentToken: host.agentToken,
+          method: 'ListNetworks'
+        });
+        return reply.code(200).send({ data: res.networks || [] });
+      } catch (err) {
+        return reply.code(502).send({ error: err.message });
       }
     }
   );
@@ -130,7 +218,7 @@ export async function remoteHostRoutes(fastify) {
         action: 'REMOTE_HOST_DELETE',
         user: request.user?.email,
         ip: request.ip,
-        message: `Host remoto eliminado: ${request.params.id}`
+        message: `Host remoto gRPC eliminado: ${request.params.id}`
       });
       return reply.code(200).send({ ok: true });
     }

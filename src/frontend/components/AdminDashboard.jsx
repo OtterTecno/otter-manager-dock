@@ -155,11 +155,18 @@ export function AdminDashboard({ user }) {
   const [remoteHosts, setRemoteHosts] = useState([]);
   const [newRemoteForm, setNewRemoteForm] = useState({
     name: '',
-    agentUrl: 'http://192.168.1.50:4002',
+    agentUrl: 'grpc://192.168.1.50:50051',
     agentToken: ''
   });
-  const [createdRemoteInfo, setCreatedRemoteInfo] = useState(null);
   const [testingRemoteId, setTestingRemoteId] = useState('');
+  const [expandedRemote, setExpandedRemote] = useState({
+    id: '',
+    tab: 'containers',
+    loading: false,
+    containers: [],
+    images: [],
+    networks: []
+  });
   const [nodeMode, setNodeMode] = useState({
     masterModeEnabled: false,
     agentModeEnabled: false,
@@ -691,10 +698,46 @@ export function AdminDashboard({ user }) {
     e.preventDefault();
     try {
       const res = await api.createRemoteHost(newRemoteForm);
-      setCreatedRemoteInfo(res.data || null);
-      setNewRemoteForm({ name: '', agentUrl: 'http://192.168.1.50:4002', agentToken: '' });
-      toast.success(`Host remoto "${res.data?.name}" registrado`);
+      setNewRemoteForm({ name: '', agentUrl: 'grpc://192.168.1.50:50051', agentToken: '' });
+      toast.success(`Host remoto gRPC "${res.data?.name}" registrado`);
       await loadData();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleToggleRemoteInspect(rh, tab = 'containers') {
+    if (expandedRemote.id === rh.id && expandedRemote.tab === tab) {
+      setExpandedRemote({ id: '', tab: 'containers', loading: false, containers: [], images: [], networks: [] });
+      return;
+    }
+    setExpandedRemote((prev) => ({ ...prev, id: rh.id, tab, loading: true }));
+    try {
+      const [cRes, iRes, nRes] = await Promise.all([
+        api.getRemoteHostContainers(rh.id).catch(() => ({ data: [] })),
+        api.getRemoteHostImages(rh.id).catch(() => ({ data: [] })),
+        api.getRemoteHostNetworks(rh.id).catch(() => ({ data: [] }))
+      ]);
+      setExpandedRemote({
+        id: rh.id,
+        tab,
+        loading: false,
+        containers: cRes.data || [],
+        images: iRes.data || [],
+        networks: nRes.data || []
+      });
+    } catch (err) {
+      setError(err.message);
+      setExpandedRemote({ id: '', tab: 'containers', loading: false, containers: [], images: [], networks: [] });
+    }
+  }
+
+  async function handleRemoteContainerAction(rhId, containerId, action) {
+    try {
+      await api.remoteHostContainerAction(rhId, containerId, action);
+      toast.success(`gRPC: "${action}" ejecutado en contenedor remoto`);
+      const cRes = await api.getRemoteHostContainers(rhId);
+      setExpandedRemote((prev) => ({ ...prev, containers: cRes.data || [] }));
     } catch (err) {
       setError(err.message);
     }
@@ -3518,10 +3561,10 @@ export function AdminDashboard({ user }) {
                     </div>
                     <div>
                       <h3 className="text-base font-bold text-slate-900">
-                        Registrar Host Remoto (Otter Agent)
+                        Registrar Host Remoto (Canal Seguro gRPC)
                       </h3>
                       <p className="text-xs font-medium text-slate-800/80">
-                        Despliega el contenedor agente en el servidor remoto y conéctalo con su URL y token.
+                        Activa el Modo Agente en el otro Otter Dock, copia su llave compartida y conéctalo por gRPC (puerto 50051, cifrado AES-256-GCM).
                       </p>
                     </div>
                   </div>
@@ -3545,30 +3588,32 @@ export function AdminDashboard({ user }) {
                       </div>
                       <div>
                         <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-1">
-                          URL del Agente <span className="text-red-500">*</span>
+                          Dirección gRPC del Agente <span className="text-red-500">*</span>
                         </label>
                         <input
-                          type="url"
+                          type="text"
                           required
                           value={newRemoteForm.agentUrl}
                           onChange={(e) =>
                             setNewRemoteForm({ ...newRemoteForm, agentUrl: e.target.value })
                           }
-                          placeholder="http://192.168.1.50:4002"
+                          placeholder="grpc://192.168.1.50:50051"
                           className={inputClass}
                         />
                       </div>
                       <div>
                         <label className="text-xs font-bold text-slate-700 dark:text-slate-200 block mb-1">
-                          Token (opcional, se genera automático)
+                          Llave compartida del Agente <span className="text-red-500">*</span>
                         </label>
                         <input
-                          type="text"
+                          type="password"
+                          required
+                          minLength={16}
                           value={newRemoteForm.agentToken}
                           onChange={(e) =>
                             setNewRemoteForm({ ...newRemoteForm, agentToken: e.target.value })
                           }
-                          placeholder="Auto-generado (mín. 16 chars)"
+                          placeholder="otter_key_..."
                           className={inputClass}
                         />
                       </div>
@@ -3578,35 +3623,10 @@ export function AdminDashboard({ user }) {
                         type="submit"
                         className="px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold shadow-xs cursor-pointer"
                       >
-                        Registrar Host Remoto
+                        Registrar Host Remoto gRPC
                       </button>
                     </div>
                   </form>
-                </section>
-              )}
-
-              {createdRemoteInfo?.generatedToken && (
-                <section className="w-full rounded-2xl bg-slate-950 text-slate-100 border border-yellow-400/50 p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-bold text-yellow-400">
-                      Comando Docker para desplegar el agente en "{createdRemoteInfo.name}" (copia el token ahora, solo se muestra una vez):
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setCreatedRemoteInfo(null)}
-                      className="text-xs text-slate-400 hover:text-white cursor-pointer"
-                    >
-                      {t('common.close')}
-                    </button>
-                  </div>
-                  <pre className="rounded-xl bg-slate-900 border border-slate-800 p-3 font-mono text-[11px] text-emerald-300 overflow-x-auto select-all">
-{`docker build -t otter-dock-agent ./agent
-docker run -d --name otter-agent --restart unless-stopped \\
-  -p 4002:4002 \\
-  -e OTTER_AGENT_TOKEN=${createdRemoteInfo.generatedToken} \\
-  -v /var/run/docker.sock:/var/run/docker.sock \\
-  otter-dock-agent`}
-                  </pre>
                 </section>
               )}
 
@@ -3655,13 +3675,22 @@ docker run -d --name otter-agent --restart unless-stopped \\
                             <>
                               <button
                                 type="button"
+                                onClick={() => handleToggleRemoteInspect(rh, 'containers')}
+                                title="Administrar recursos por gRPC"
+                                className="px-3 py-1.5 rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50 dark:bg-slate-800 hover:bg-yellow-100 dark:hover:bg-slate-700 text-slate-800 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <CubeIcon className="w-3.5 h-3.5" />
+                                Gestionar
+                              </button>
+                              <button
+                                type="button"
                                 disabled={testingRemoteId === rh.id}
                                 onClick={() => handleTestRemoteHost(rh.id)}
-                                title="Probar conexión con agente"
+                                title="Probar canal gRPC"
                                 className="px-3 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                               >
                                 <LinkIcon className="w-3.5 h-3.5" />
-                                {testingRemoteId === rh.id ? 'Probando...' : 'Probar'}
+                                {testingRemoteId === rh.id ? 'Probando...' : 'Probar gRPC'}
                               </button>
                               <button
                                 type="button"
@@ -3705,6 +3734,142 @@ docker run -d --name otter-agent --restart unless-stopped \\
                           </div>
                         </div>
                       )}
+
+                      {expandedRemote.id === rh.id && (
+                        <div className="rounded-xl border border-yellow-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-yellow-200 dark:border-slate-800 pb-2">
+                            <div className="inline-flex items-center gap-1.5">
+                              {[
+                                { id: 'containers', label: `Contenedores (${expandedRemote.containers.length})` },
+                                { id: 'images', label: `Imágenes (${expandedRemote.images.length})` },
+                                { id: 'networks', label: `Redes (${expandedRemote.networks.length})` }
+                              ].map((tb) => (
+                                <button
+                                  key={tb.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedRemote((prev) => ({ ...prev, tab: tb.id }))
+                                  }
+                                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                                    expandedRemote.tab === tb.id
+                                      ? 'bg-yellow-400 text-slate-900'
+                                      : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-100 dark:hover:bg-slate-800'
+                                  }`}
+                                >
+                                  {tb.label}
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedRemote({
+                                  id: '',
+                                  tab: 'containers',
+                                  loading: false,
+                                  containers: [],
+                                  images: [],
+                                  networks: []
+                                })
+                              }
+                              className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                            >
+                              <CloseIcon className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          {expandedRemote.loading ? (
+                            <p className="text-xs text-slate-400 py-4 text-center">
+                              Consultando agente por canal seguro gRPC...
+                            </p>
+                          ) : expandedRemote.tab === 'containers' ? (
+                            <div className="space-y-1.5 max-h-72 overflow-y-auto text-xs">
+                              {expandedRemote.containers.map((c) => (
+                                <div
+                                  key={c.id}
+                                  className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-2 flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0">
+                                    <span className="font-bold text-slate-900 dark:text-white">
+                                      {c.name}
+                                    </span>
+                                    <span className="ml-2 font-mono text-[11px] text-slate-400">
+                                      {c.image} · {c.status}
+                                    </span>
+                                  </div>
+                                  {isAdmin && (
+                                    <div className="inline-flex items-center gap-1.5 shrink-0">
+                                      {c.status === 'running' ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleRemoteContainerAction(rh.id, c.id, 'restart')
+                                            }
+                                            title="Restart"
+                                            className="p-1 text-slate-500 hover:text-yellow-500 cursor-pointer"
+                                          >
+                                            <RefreshIcon className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleRemoteContainerAction(rh.id, c.id, 'stop')
+                                            }
+                                            title="Stop"
+                                            className="p-1 text-amber-500 hover:text-amber-400 cursor-pointer"
+                                          >
+                                            <StopIcon className="w-3.5 h-3.5" />
+                                          </button>
+                                        </>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleRemoteContainerAction(rh.id, c.id, 'start')
+                                          }
+                                          title="Start"
+                                          className="p-1 text-emerald-500 hover:text-emerald-400 cursor-pointer"
+                                        >
+                                          <PlayIcon className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : expandedRemote.tab === 'images' ? (
+                            <div className="space-y-1.5 max-h-72 overflow-y-auto text-xs font-mono">
+                              {expandedRemote.images.map((img) => (
+                                <div
+                                  key={img.id}
+                                  className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-2 flex items-center justify-between gap-2"
+                                >
+                                  <span className="text-slate-800 dark:text-slate-200 truncate">
+                                    {img.repository}:{img.tag}
+                                  </span>
+                                  <span className="text-slate-400 shrink-0">{img.sizeLabel}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5 max-h-72 overflow-y-auto text-xs font-mono">
+                              {expandedRemote.networks.map((n) => (
+                                <div
+                                  key={n.id}
+                                  className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-2 flex items-center justify-between gap-2"
+                                >
+                                  <span className="text-slate-800 dark:text-slate-200">
+                                    {n.name} ({n.driver})
+                                  </span>
+                                  <span className="text-slate-400">{n.subnet}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
@@ -3723,7 +3888,7 @@ docker run -d --name otter-agent --restart unless-stopped \\
                       Modo de Nodo (Master / Agente)
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Activa el modo Master para administrar hosts remotos o el modo Agente para permitir que un Master se conecte a este servidor.
+                      Modos mutuamente excluyentes: esta instancia opera como Standalone (ambos inactivos), Master (administra hosts remotos) o Agente (expone canal gRPC cifrado). Al activar uno se desactiva automáticamente el otro.
                     </p>
                   </div>
                 </div>
@@ -3756,10 +3921,10 @@ docker run -d --name otter-agent --restart unless-stopped \\
                   <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between gap-3">
                     <div>
                       <p className="text-sm font-bold text-slate-900 dark:text-white">
-                        Modo Agente
+                        Modo Agente (gRPC :{nodeMode.grpcPort || 50051})
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Expone <code className="font-mono">/api/agent/health</code> protegido por token para que un Master se conecte.
+                        Abre un canal continuo gRPC sobre HTTP/2 cifrado con AES-256-GCM y llave compartida para que un Master administre este host.
                       </p>
                     </div>
                     <button

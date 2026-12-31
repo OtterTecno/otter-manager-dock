@@ -6,7 +6,7 @@ COPY package.json package-lock.json* ./
 RUN npm install
 COPY index.html vite.config.js ./
 COPY src ./src
-EXPOSE 4001
+EXPOSE 4001 50051
 CMD ["npm", "run", "dev"]
 
 FROM base AS build
@@ -28,5 +28,5 @@ COPY package.json ./
 COPY src/backend ./src/backend
 RUN chown -R node:node /app
 USER node
-EXPOSE 4001
+EXPOSE 4001 50051
 CMD ["node", "src/backend/server.js"]

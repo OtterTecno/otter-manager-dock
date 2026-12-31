@@ -276,6 +276,20 @@ export const api = {
     request(`/api/remote-hosts/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     }),
+  getRemoteHostContainers: (id) =>
+    request(`/api/remote-hosts/${encodeURIComponent(id)}/containers`),
+  remoteHostContainerAction: (id, containerId, action) =>
+    request(
+      `/api/remote-hosts/${encodeURIComponent(id)}/containers/${encodeURIComponent(containerId)}/action`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ action })
+      }
+    ),
+  getRemoteHostImages: (id) =>
+    request(`/api/remote-hosts/${encodeURIComponent(id)}/images`),
+  getRemoteHostNetworks: (id) =>
+    request(`/api/remote-hosts/${encodeURIComponent(id)}/networks`),
   getNodeModeConfig: () => request('/api/agent/config'),
   updateNodeModeConfig: (payload) =>
     request('/api/agent/config', {

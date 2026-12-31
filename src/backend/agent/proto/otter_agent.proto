@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package otter.agent.v1;
+
+// Secure gRPC channel between Otter Dock Master and Otter Dock Agent
+// Authenticated via `x-otter-agent-key` metadata + AES-256-GCM payload encryption.
+service OtterAgentService {
+  rpc Health (Empty) returns (HealthResponse);
+  rpc ListContainers (Empty) returns (JsonPayload);
+  rpc InspectContainer (ContainerRequest) returns (JsonPayload);
+  rpc ContainerAction (ContainerActionRequest) returns (JsonPayload);
+  rpc GetContainerLogs (ContainerLogsRequest) returns (JsonPayload);
+  rpc GetContainerStats (ContainerRequest) returns (JsonPayload);
+  rpc ListImages (Empty) returns (JsonPayload);
+  rpc ListNetworks (Empty) returns (JsonPayload);
+  rpc SystemDf (Empty) returns (JsonPayload);
+  rpc StreamHeartbeat (Empty) returns (stream HealthResponse);
+}
+
+message Empty {}
+message ContainerRequest { string container_id = 1; }
+message ContainerActionRequest { string container_id = 1; string action = 2; }
+message ContainerLogsRequest { string container_id = 1; int32 tail = 2; }
+message HealthResponse { bool ok = 1; string docker_version = 2; int32 cpus = 3; string mem_total = 4; int32 containers_total = 5; int32 containers_running = 6; }
+message JsonPayload { bytes encrypted_json = 1; }

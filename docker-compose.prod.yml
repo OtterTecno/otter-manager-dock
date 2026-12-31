@@ -18,6 +18,7 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:-}
     ports:
       - "4001:4001"
+      - "50051:50051"
     volumes:
       - ./config/db:/app/config/db
       - ./config/log:/app/config/log
