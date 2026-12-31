@@ -1447,7 +1447,7 @@ export function AdminDashboard({ user }) {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col min-w-0">
+      <main className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
         <header className="bg-white dark:bg-slate-900 border-b border-yellow-200 dark:border-slate-800 px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -2467,7 +2467,69 @@ export function AdminDashboard({ user }) {
                 </div>
               </section>
 
-              <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
+              {/* Mobile Images Cards */}
+              <section className="space-y-3 md:hidden">
+                {images.length === 0 ? (
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                    {t('images.empty')}
+                  </div>
+                ) : (
+                  images.map((img) => (
+                    <div
+                      key={img.id}
+                      className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                            {img.dangling ? `<none> (${img.shortId})` : img.repository}
+                          </p>
+                          <p className="font-mono text-[11px] text-slate-400">
+                            {img.tag} · sha256:{img.shortId} · {img.sizeLabel}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            img.inUse
+                              ? 'bg-yellow-400 text-slate-900'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {img.inUse ? `${t('images.inUse')} (${img.containersCount})` : t('images.unused')}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between pt-2 border-t border-yellow-100 dark:border-slate-800">
+                        <span className="font-mono text-[11px] text-slate-400">
+                          {img.created ? new Date(img.created).toLocaleDateString() : '—'}
+                        </span>
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleInspectImage(img)}
+                            className="p-1 text-slate-500 hover:text-yellow-500 cursor-pointer"
+                          >
+                            <EyeIcon className="w-4 h-4" />
+                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              disabled={img.inUse}
+                              onClick={() => setDeleteImageTarget(img)}
+                              className={`p-1 ${
+                                img.inUse ? 'text-slate-300 dark:text-slate-600' : 'text-red-500 cursor-pointer'
+                              }`}
+                            >
+                              <TrashIcon className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </section>
+
+              <section className="hidden md:block bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
@@ -3124,7 +3186,69 @@ export function AdminDashboard({ user }) {
                 </section>
               )}
 
-              <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
+              {/* Mobile Networks Cards */}
+              <section className="space-y-3 md:hidden">
+                {networks.length === 0 ? (
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                    {t('networks.empty')}
+                  </div>
+                ) : (
+                  networks.map((net) => (
+                    <div
+                      key={net.id}
+                      className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                            {net.name}
+                          </p>
+                          <p className="font-mono text-[11px] text-slate-400">
+                            {net.driver} · {net.subnet}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            net.inUse
+                              ? 'bg-yellow-400 text-slate-900'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {net.inUse ? `${t('networks.inUse')} (${net.containersCount})` : t('networks.unused')}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between pt-2 border-t border-yellow-100 dark:border-slate-800">
+                        <span className="font-mono text-[11px] text-slate-400">{net.shortId}</span>
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleInspectNetwork(net)}
+                            className="p-1 text-slate-500 hover:text-yellow-500 cursor-pointer"
+                          >
+                            <EyeIcon className="w-4 h-4" />
+                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              disabled={net.isSystem || net.inUse}
+                              onClick={() => setDeleteNetworkTarget(net)}
+                              className={`p-1 ${
+                                net.isSystem || net.inUse
+                                  ? 'text-slate-300 dark:text-slate-600'
+                                  : 'text-red-500 cursor-pointer'
+                              }`}
+                            >
+                              <TrashIcon className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </section>
+
+              <section className="hidden md:block bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
@@ -4039,7 +4163,63 @@ export function AdminDashboard({ user }) {
                     <RefreshIcon className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="overflow-x-auto">
+                {/* Mobile Backup Cards */}
+                <div className="md:hidden divide-y divide-yellow-100 dark:divide-slate-800">
+                  {backups.length === 0 ? (
+                    <p className="p-6 text-center text-xs text-slate-400">
+                      No hay puntos de backup guardados todavía.
+                    </p>
+                  ) : (
+                    backups.map((b) => (
+                      <div key={b.fileName} className="p-4 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-mono font-semibold text-slate-800 dark:text-slate-200 break-all">
+                            {b.fileName}
+                          </p>
+                          <span className="shrink-0 px-2 py-0.5 rounded-full bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300 font-bold">
+                            {b.label}
+                          </span>
+                        </div>
+                        <p className="font-mono text-[11px] text-slate-400">
+                          {new Date(b.createdAt).toLocaleString()} ·{' '}
+                          {b.sizeBytes >= 1024
+                            ? `${(b.sizeBytes / 1024).toFixed(1)} KB`
+                            : `${b.sizeBytes} B`}
+                        </p>
+                        <div className="flex justify-end gap-3 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setRestoreBackupTarget(b)}
+                            className="p-1 text-emerald-600 dark:text-emerald-400 cursor-pointer"
+                          >
+                            <RefreshIcon className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleDownloadArchive(
+                                `/api/backups/${encodeURIComponent(b.fileName)}/download`,
+                                b.fileName
+                              )
+                            }
+                            className="p-1 text-slate-500 dark:text-slate-400 cursor-pointer"
+                          >
+                            <DownloadIcon className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteBackupTarget(b)}
+                            className="p-1 text-red-500 cursor-pointer"
+                          >
+                            <TrashIcon className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left border-collapse text-sm">
                     <thead>
                       <tr className="bg-yellow-50 dark:bg-slate-800/70 border-b border-yellow-100 dark:border-slate-800 text-xs font-bold uppercase text-slate-600 dark:text-slate-300">
@@ -4623,11 +4803,65 @@ export function AdminDashboard({ user }) {
                           Aún no se ha ejecutado la primera extracción. Pulsa el botón de ejecutar para iniciar desde la creación de cada contenedor.
                         </p>
                       ) : (
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left border-collapse text-xs">
-                            <thead>
-                              <tr className="border-b border-yellow-100 dark:border-slate-800 text-[11px] uppercase text-slate-500 dark:text-slate-400">
-                                <th className="px-3.5 py-2">Contenedor</th>
+                        <>
+                          {/* Mobile Native Cursors Cards */}
+                          <div className="md:hidden divide-y divide-yellow-100 dark:divide-slate-800">
+                            {nativeCursors.map((cur) => (
+                              <div key={cur.containerName} className="p-3.5 space-y-2 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-slate-800 dark:text-white truncate">
+                                    {cur.containerName}
+                                  </span>
+                                  <span
+                                    className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      cur.caughtUp
+                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                        : 'bg-yellow-400/20 text-amber-700 dark:text-yellow-300'
+                                    }`}
+                                  >
+                                    {cur.lagLabel}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 space-y-0.5">
+                                  <p>
+                                    Creación:{' '}
+                                    {cur.containerCreatedIso
+                                      ? new Date(cur.containerCreatedIso).toLocaleDateString()
+                                      : '—'}
+                                  </p>
+                                  <p>
+                                    Desde:{' '}
+                                    {cur.createdIso
+                                      ? new Date(cur.createdIso).toLocaleDateString()
+                                      : '—'}
+                                  </p>
+                                </div>
+                                {cur.caughtUp || (cur.progressPercent ?? 0) >= 100 ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30">
+                                    ✓ Consolidado
+                                  </span>
+                                ) : (
+                                  <div className="flex items-center gap-2">
+                                    <div className="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                      <div
+                                        className="h-full rounded-full bg-yellow-400"
+                                        style={{ width: `${cur.progressPercent ?? 0}%` }}
+                                      />
+                                    </div>
+                                    <span className="font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                      {cur.progressPercent ?? 0}%
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="hidden md:block overflow-x-auto">
+                            <table className="w-full text-left border-collapse text-xs">
+                              <thead>
+                                <tr className="border-b border-yellow-100 dark:border-slate-800 text-[11px] uppercase text-slate-500 dark:text-slate-400">
+                                  <th className="px-3.5 py-2">Contenedor</th>
                                 <th className="px-3.5 py-2">Creación</th>
                                 <th className="px-3.5 py-2">Desde (Log)</th>
                                 <th className="px-3.5 py-2">Ahora</th>
@@ -4689,9 +4923,10 @@ export function AdminDashboard({ user }) {
                                   </td>
                                 </tr>
                               ))}
-                            </tbody>
-                          </table>
-                        </div>
+                              </tbody>
+                            </table>
+                          </div>
+                        </>
                       )}
                     </div>
                   )}

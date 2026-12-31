@@ -178,7 +178,81 @@ export function LiveStatsMonitor({ hostId }) {
         </button>
       </section>
 
-      <section className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
+      {/* Mobile Cards */}
+      <section className="space-y-3 md:hidden">
+        {list.length === 0 ? (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+            No hay contenedores en ejecución para monitorear en stream.
+          </div>
+        ) : (
+          list.map((c) => {
+            const avg = c.samples > 0 ? (c.cpuSum / c.samples).toFixed(2) : '0.00';
+            return (
+              <div
+                key={c.id}
+                className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 p-4 shadow-xs space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ActivityIcon className="w-4 h-4 text-yellow-500 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                        {c.name}
+                      </p>
+                      <p className="font-mono text-[10px] text-slate-400">{c.shortId}</p>
+                    </div>
+                  </div>
+                  <span className="font-mono font-black text-sm text-slate-900 dark:text-yellow-400 shrink-0">
+                    {Number(c.cpuPercent || 0).toFixed(2)}% CPU
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  <MiniSparkline values={c.cpuHistory} />
+                  <span>
+                    Min {c.cpuMin !== null ? c.cpuMin.toFixed(1) : '0.0'}% · Prom {avg}% · Max{' '}
+                    {c.cpuMax.toFixed(1)}%
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs font-mono">
+                    <span className="text-slate-600 dark:text-slate-300 font-bold">
+                      RAM {Number(c.memoryPercent || 0).toFixed(1)}%
+                    </span>
+                    <span className="text-slate-400">{c.memoryUsed}</span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-500 rounded-full transition-all duration-300"
+                      style={{ width: `${Math.min(100, c.memoryPercent || 0)}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-[11px] font-mono pt-1 border-t border-yellow-100 dark:border-slate-800">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Red</span>
+                    <span className="text-slate-700 dark:text-slate-300">
+                      {c.networkRx}/{c.networkTx}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Disco</span>
+                    <span className="text-slate-700 dark:text-slate-300">
+                      {c.diskRead}/{c.diskWrite}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] text-slate-400 block">PIDs</span>
+                    <span className="text-slate-700 dark:text-slate-200 font-bold">{c.pids}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </section>
+
+      {/* Desktop Table */}
+      <section className="hidden md:block bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
