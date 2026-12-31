@@ -314,5 +314,56 @@ export const api = {
     request('/api/backups/import', {
       method: 'POST',
       body: JSON.stringify(snapshot)
-    })
+    }),
+  getSecrets: (params = {}) => {
+    const query = new URLSearchParams();
+    if (params.search) query.set('search', params.search);
+    if (params.namespace && params.namespace !== 'all') query.set('namespace', params.namespace);
+    const qs = query.toString();
+    return request(`/api/secrets${qs ? `?${qs}` : ''}`);
+  },
+  saveSecret: (payload) =>
+    request('/api/secrets', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  updateSecret: (id, payload) =>
+    request(`/api/secrets/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  revealSecret: (id) =>
+    request(`/api/secrets/${encodeURIComponent(id)}/reveal`, {
+      method: 'POST'
+    }),
+  getSecretVersions: (id) =>
+    request(`/api/secrets/${encodeURIComponent(id)}/versions`),
+  revealSecretVersion: (id, version) =>
+    request(`/api/secrets/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/reveal`, {
+      method: 'POST'
+    }),
+  deleteSecret: (id) =>
+    request(`/api/secrets/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+  getStacks: () => request('/api/stacks'),
+  saveStack: (payload) =>
+    request('/api/stacks', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
+  deployStack: (id) =>
+    request(`/api/stacks/${encodeURIComponent(id)}/deploy`, {
+      method: 'POST'
+    }),
+  stackAction: (id, action) =>
+    request(`/api/stacks/${encodeURIComponent(id)}/action`, {
+      method: 'POST',
+      body: JSON.stringify({ action })
+    }),
+  deleteStack: (id, removeContainers = true) =>
+    request(
+      `/api/stacks/${encodeURIComponent(id)}?removeContainers=${removeContainers ? 1 : 0}`,
+      { method: 'DELETE' }
+    )
 };

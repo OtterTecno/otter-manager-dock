@@ -6,6 +6,8 @@ import { ContainerInspector } from './ContainerInspector.jsx';
 import { TerminalDrawer } from './TerminalDrawer.jsx';
 import { LiveStatsMonitor } from './LiveStatsMonitor.jsx';
 import { MultiPanelWorkspace } from './MultiPanelWorkspace.jsx';
+import { SecretsVault } from './SecretsVault.jsx';
+import { StacksManager } from './StacksManager.jsx';
 import { useToast } from './ToastContext.jsx';
 import {
   ServerIcon,
@@ -32,7 +34,8 @@ import {
   LayersIcon,
   NetworkIcon,
   DownloadIcon,
-  ActivityIcon
+  ActivityIcon,
+  LockIcon
 } from './Icons.jsx';
 
 function FieldLabel({ label, required = false, help }) {
@@ -84,6 +87,7 @@ function createStandaloneHostForm() {
 const VALID_TABS = new Set([
   'hosts',
   'containers',
+  'stacks',
   'images',
   'networks',
   'workspace',
@@ -93,12 +97,13 @@ const VALID_TABS = new Set([
   'users',
   'settings',
   'node-mode',
+  'secrets',
   'backup',
   'remote-hosts'
 ]);
 
-const ADMIN_ONLY_TABS = new Set(['users', 'settings', 'node-mode', 'backup', 'remote-hosts']);
-const OPERATOR_ALLOWED_TABS = new Set(['containers', 'images', 'networks', 'workspace', 'monitor']);
+const ADMIN_ONLY_TABS = new Set(['users', 'settings', 'node-mode', 'secrets', 'backup', 'remote-hosts']);
+const OPERATOR_ALLOWED_TABS = new Set(['containers', 'stacks', 'images', 'networks', 'workspace', 'monitor']);
 
 function resolveTabFromPath(role) {
   const defaultTab = role === 'operator' ? 'containers' : 'hosts';
@@ -1222,6 +1227,21 @@ export function AdminDashboard({ user }) {
           <button
             type="button"
             onClick={() => {
+              setActiveTab('stacks');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'stacks'
+              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+              }`}
+          >
+            <LayersIcon className="w-4 h-4" />
+            <span>{t('nav.stacks')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setActiveTab('images');
               setMobileMenuOpen(false);
             }}
@@ -1371,6 +1391,21 @@ export function AdminDashboard({ user }) {
               <button
                 type="button"
                 onClick={() => {
+                  setActiveTab('secrets');
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'secrets'
+                  ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                  }`}
+              >
+                <LockIcon className="w-4 h-4" />
+                <span>{t('nav.secrets')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
                   setActiveTab('backup');
                   setMobileMenuOpen(false);
                 }}
@@ -1433,7 +1468,9 @@ export function AdminDashboard({ user }) {
       ? t('hosts.title')
       : activeTab === 'containers'
         ? t('containers.title')
-        : activeTab === 'monitor'
+        : activeTab === 'stacks'
+          ? t('stacks.title')
+          : activeTab === 'monitor'
           ? t('nav.monitor')
           : activeTab === 'images'
           ? t('images.title')
@@ -1451,16 +1488,20 @@ export function AdminDashboard({ user }) {
                     ? t('nativeLogs.title')
                     : activeTab === 'node-mode'
                       ? t('nodeMode.title')
-                      : activeTab === 'backup'
-                        ? t('backup.title')
-                        : t('nav.settings');
+                      : activeTab === 'secrets'
+                        ? t('secrets.title')
+                        : activeTab === 'backup'
+                          ? t('backup.title')
+                          : t('nav.settings');
 
   const headerSubtitle =
     activeTab === 'hosts'
       ? t('hosts.subtitle')
       : activeTab === 'containers'
         ? t('containers.subtitle')
-        : activeTab === 'monitor'
+        : activeTab === 'stacks'
+          ? t('stacks.subtitle')
+          : activeTab === 'monitor'
           ? t('monitor.subtitle')
           : activeTab === 'images'
           ? t('images.subtitle')
@@ -1478,9 +1519,11 @@ export function AdminDashboard({ user }) {
                     ? t('nativeLogs.subtitle')
                     : activeTab === 'node-mode'
                       ? t('nodeMode.subtitle')
-                      : activeTab === 'backup'
-                        ? t('backup.subtitle')
-                        : t('settings.subtitle');
+                      : activeTab === 'secrets'
+                        ? t('secrets.subtitle')
+                        : activeTab === 'backup'
+                          ? t('backup.subtitle')
+                          : t('settings.subtitle');
 
   return (
     <div className="min-h-screen flex bg-yellow-50/40 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
@@ -2362,6 +2405,8 @@ export function AdminDashboard({ user }) {
                 </div>
               </section>
             </>
+          ) : activeTab === 'stacks' ? (
+            <StacksManager hostId={selectedHostId} isAdmin={isAdmin} onChanged={loadData} />
           ) : activeTab === 'workspace' ? (
             <MultiPanelWorkspace
               hostId={selectedHostId}
@@ -4361,6 +4406,8 @@ export function AdminDashboard({ user }) {
                 </div>
               </section>
             </div>
+          ) : activeTab === 'secrets' && isAdmin ? (
+            <SecretsVault />
           ) : activeTab === 'node-mode' ? (
             <section className="w-full space-y-4">
               {/* Node Mode: Master & Agent */}

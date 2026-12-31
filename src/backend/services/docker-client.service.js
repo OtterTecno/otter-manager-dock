@@ -152,6 +152,8 @@ export async function fetchDockerContainers(hostRecord, timeoutMs = 5000) {
       labels['com.docker.compose.project'] ||
       labels['com.docker.stack.namespace'] ||
       null;
+    const composeWorkingDir = labels['com.docker.compose.project.working_dir'] || '';
+    const composeConfigFiles = labels['com.docker.compose.project.config_files'] || '';
 
     return {
       id: c.Id,
@@ -164,6 +166,8 @@ export async function fetchDockerContainers(hostRecord, timeoutMs = 5000) {
       statusText: c.Status || state,
       ip: extractPrimaryIp(c.NetworkSettings),
       stack,
+      composeWorkingDir,
+      composeConfigFiles,
       ports: formatPorts(c.Ports),
       createdUnix: Number(c.Created || 0),
       createdAt: c.Created ? new Date(c.Created * 1000).toISOString() : ''
@@ -318,6 +322,8 @@ function parseDockerInstruction(createdBy = '') {
     workingDir: data.Config?.WorkingDir || '/',
     user: data.Config?.User || 'default',
     stack,
+    composeWorkingDir: labels['com.docker.compose.project.working_dir'] || '',
+    composeConfigFiles: labels['com.docker.compose.project.config_files'] || '',
     state: {
       status: data.State?.Status || 'unknown',
       running: Boolean(data.State?.Running),

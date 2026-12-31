@@ -16,6 +16,8 @@ import { JobRepository } from './repositories/job.repository.js';
 import { SettingsRepository } from './repositories/settings.repository.js';
 import { GroupRepository } from './repositories/group.repository.js';
 import { RemoteHostRepository } from './repositories/remote-host.repository.js';
+import { SecretRepository } from './repositories/secret.repository.js';
+import { StackRepository } from './repositories/stack.repository.js';
 import { ContainerService } from './services/container.service.js';
 import { AuthService } from './services/auth.service.js';
 import { UserService } from './services/user.service.js';
@@ -29,6 +31,8 @@ import { DockerLogService } from './services/docker-log.service.js';
 import { ContainerStatsLogService } from './services/container-stats-log.service.js';
 import { ContainerNativeLogService } from './services/container-native-log.service.js';
 import { BackupService } from './services/backup.service.js';
+import { SecretVaultService } from './services/secret-vault.service.js';
+import { StackService } from './services/stack.service.js';
 import { securityPlugin } from './plugins/security.plugin.js';
 import { websocketPlugin } from './plugins/websocket.plugin.js';
 import { authRoutes } from './routes/auth.routes.js';
@@ -41,6 +45,8 @@ import { groupRoutes } from './routes/group.routes.js';
 import { remoteHostRoutes } from './routes/remote-host.routes.js';
 import { agentRoutes } from './agent/agent.routes.js';
 import { backupRoutes } from './routes/backup.routes.js';
+import { secretRoutes } from './routes/secret.routes.js';
+import { stackRoutes } from './routes/stack.routes.js';
 import { GrpcAgentClientPool } from './agent/grpc-agent.client.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -51,7 +57,12 @@ export async function buildApp() {
   const fastify = Fastify({
     logger: {
       level: config.isProd ? 'info' : 'debug',
-      redact: ['req.headers.cookie', 'req.headers.authorization', 'req.body.password']
+      redact: [
+        'req.headers.cookie',
+        'req.headers.authorization',
+        'req.body.password',
+        'req.body.value'
+      ]
     }
   });
 
@@ -143,6 +154,19 @@ export async function buildApp() {
     'backupService',
     new BackupService({ db, backupDir: path.resolve(path.dirname(config.dbPath), '../backups') })
   );
+  const secretVaultService = new SecretVaultService({
+    secretRepository: new SecretRepository(db),
+    keyFilePath: path.resolve(path.dirname(config.dbPath), '../vault.key')
+  });
+  fastify.decorate('secretVaultService', secretVaultService);
+  fastify.decorate(
+    'stackService',
+    new StackService({
+      stackRepository: new StackRepository(db),
+      hostRepository,
+      secretVaultService
+    })
+  );
   fastify.decorate('settingsRepository', settingsRepository);
   fastify.decorate('schedulerService', schedulerService);
   fastify.decorate('healthLogService', healthLogService);
@@ -180,6 +204,8 @@ export async function buildApp() {
   await fastify.register(remoteHostRoutes, { prefix: '/api/remote-hosts' });
   await fastify.register(agentRoutes, { prefix: '/api/agent' });
   await fastify.register(backupRoutes, { prefix: '/api/backups' });
+  await fastify.register(secretRoutes, { prefix: '/api/secrets' });
+  await fastify.register(stackRoutes, { prefix: '/api/stacks' });
 
   // Serve compiled Frontend (Tailwind Admin) on the same server & port 4001
   if (fs.existsSync(distDir)) {

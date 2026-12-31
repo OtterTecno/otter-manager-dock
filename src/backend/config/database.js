@@ -105,6 +105,56 @@ export function createDatabase(dbPath) {
       last_log_unix INTEGER NOT NULL,
       updated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS vault_secrets (
+      id TEXT PRIMARY KEY,
+      namespace TEXT NOT NULL DEFAULT 'global',
+      secret_key TEXT NOT NULL,
+      ciphertext TEXT NOT NULL,
+      iv TEXT NOT NULL,
+      auth_tag TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      version INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(namespace, secret_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_vault_secrets_namespace ON vault_secrets(namespace);
+
+    CREATE TABLE IF NOT EXISTS vault_secret_versions (
+      id TEXT PRIMARY KEY,
+      secret_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      namespace TEXT NOT NULL,
+      secret_key TEXT NOT NULL,
+      ciphertext TEXT NOT NULL,
+      iv TEXT NOT NULL,
+      auth_tag TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      changed_by TEXT NOT NULL,
+      valid_from TEXT NOT NULL,
+      valid_until TEXT,
+      UNIQUE(secret_id, version),
+      FOREIGN KEY (secret_id) REFERENCES vault_secrets(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_vault_secret_versions_secret_id ON vault_secret_versions(secret_id);
+
+    CREATE TABLE IF NOT EXISTS docker_stacks (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      host_id TEXT NOT NULL,
+      compose_yaml TEXT NOT NULL,
+      env_json TEXT NOT NULL DEFAULT '[]',
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'draft',
+      last_deploy_log TEXT DEFAULT '',
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // Safe migration: if existing users table CHECK constraint lacks 'auditor', rebuild it
@@ -133,6 +183,12 @@ export function createDatabase(dbPath) {
   const hostCols = db.prepare('PRAGMA table_info(docker_hosts)').all();
   if (!hostCols.some((c) => c.name === 'last_checked_at')) {
     db.exec('ALTER TABLE docker_hosts ADD COLUMN last_checked_at TEXT;');
+  }
+
+  // Safe migration for existing docker_stacks created before env_json
+  const stackCols = db.prepare('PRAGMA table_info(docker_stacks)').all();
+  if (stackCols.length > 0 && !stackCols.some((c) => c.name === 'env_json')) {
+    db.exec("ALTER TABLE docker_stacks ADD COLUMN env_json TEXT NOT NULL DEFAULT '[]';");
   }
 
   return db;

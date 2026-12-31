@@ -707,6 +707,18 @@ export function ContainerInspector({
               <StatTile label={t('inspector.fields.status')} value={details.state.status} />
               <StatTile label={t('inspector.fields.pid')} value={String(details.state.pid)} />
               <StatTile label={t('inspector.fields.stack')} value={details.stack || '—'} />
+              {details.composeWorkingDir && (
+                <StatTile
+                  label={t('inspector.fields.composeWorkingDir')}
+                  value={details.composeWorkingDir}
+                />
+              )}
+              {details.composeConfigFiles && (
+                <StatTile
+                  label={t('inspector.fields.composeConfigFiles')}
+                  value={details.composeConfigFiles}
+                />
+              )}
               <StatTile
                 label={t('inspector.fields.restartPolicy')}
                 value={`${details.restartPolicy} (${details.state.restartCount})`}

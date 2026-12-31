@@ -7,6 +7,7 @@ config/log/*.tar.gz
 config/log/conteiner_log/
 config/log/docker_log_nativo/
 config/backups/
+config/vault.key
 .env
 *.log
 *.tar.gz
