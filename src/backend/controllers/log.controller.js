@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildTarGz } from '../services/tar-gz.util.js';
+import { fetchDockerContainers } from '../services/docker-client.service.js';
 
 function getYesterdayDateStr() {
   const d = new Date();
@@ -178,8 +179,29 @@ export function createLogController({ healthLogService, loggers = [] }) {
       return reply.code(200).send({ data });
     },
 
-    async listNativeCursors(_request, reply) {
+    async listNativeCursors(request, reply) {
       const nativeLogger = loggers.find((l) => typeof l.listCursors === 'function');
+      // Always verify against existing Docker containers so deleted containers don't block 100% completion
+      if (nativeLogger && typeof nativeLogger.pruneRemovedContainers === 'function') {
+        try {
+          const hosts = await request.server.hostRepository?.findAll();
+          const connected = (hosts || []).filter((h) => h.status === 'connected');
+          if (connected.length > 0) {
+            const activeNames = new Set();
+            let queried = false;
+            for (const host of connected) {
+              const list = await fetchDockerContainers(host);
+              queried = true;
+              for (const c of list) activeNames.add(c.name);
+            }
+            if (queried) {
+              nativeLogger.pruneRemovedContainers(activeNames);
+            }
+          }
+        } catch {
+          // Non-fatal: fall back to current SQLite cursors
+        }
+      }
       const data = nativeLogger ? nativeLogger.listCursors() : [];
       const retentionMode = nativeLogger ? nativeLogger.getRetentionMode() : 'unlimited';
       const historicalComplete = nativeLogger ? nativeLogger.isHistoricalComplete() : false;

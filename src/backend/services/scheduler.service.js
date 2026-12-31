@@ -350,10 +350,14 @@ export class SchedulerService {
     let totalLines = 0;
     let processedContainers = 0;
     let needsCatchup = false;
+    const existingContainerNames = new Set();
+    let queriedAnyHost = false;
 
     for (const host of connectedHosts) {
       const containers = await fetchDockerContainers(host);
+      queriedAnyHost = true;
       for (const c of containers) {
+        existingContainerNames.add(c.name);
         try {
           let sinceUnix = this.containerNativeLogService?.getCursor(c.name);
           const startFromUnix = this.containerNativeLogService?.getStartFromUnix() || 0;
@@ -418,6 +422,15 @@ export class SchedulerService {
         } catch {
           // Skip transient container log errors
         }
+      }
+    }
+
+    // Remove stale cursors for containers that no longer exist in Docker (keeps disk logs intact)
+    if (queriedAnyHost) {
+      try {
+        this.containerNativeLogService?.pruneRemovedContainers(existingContainerNames);
+      } catch {
+        // ignore
       }
     }
 

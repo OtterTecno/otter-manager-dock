@@ -127,7 +127,7 @@ function applyTerminalChunk(prevText, chunk) {
   return result.length > 30000 ? result.slice(-30000) : result;
 }
 
-function AnsiOutput({ text }) {
+function AnsiOutput({ text, showCursor = false, focused = false }) {
   // Strip non-SGR ANSI sequences and normalize CRLF
   const cleaned = String(text || '')
     .replace(/\r\n/g, '\n')
@@ -162,6 +162,12 @@ function AnsiOutput({ text }) {
           </span>
         );
       })}
+      {showCursor && (
+        <span
+          aria-hidden="true"
+          className={focused ? 'terminal-cursor' : 'terminal-cursor-idle'}
+        />
+      )}
     </pre>
   );
 }
@@ -210,6 +216,7 @@ export function ContainerInspector({
   const [consoleShell, setConsoleShell] = useState(initialConsoleConfig?.shell || 'sh');
   const [consoleUser, setConsoleUser] = useState(initialConsoleConfig?.user || 'root');
   const [consoleConnected, setConsoleConnected] = useState(Boolean(initialConsoleConfig));
+  const [consoleFocused, setConsoleFocused] = useState(false);
   const [ttyOutput, setTtyOutput] = useState('');
   const logsBoxRef = useRef(null);
   const consoleBoxRef = useRef(null);
@@ -576,6 +583,8 @@ export function ContainerInspector({
                 ref={consoleBoxRef}
                 tabIndex={0}
                 onKeyDown={handleConsoleKeyDown}
+                onFocus={() => setConsoleFocused(true)}
+                onBlur={() => setConsoleFocused(false)}
                 onClick={() => consoleBoxRef.current?.focus()}
                 className="rounded-xl bg-slate-950 text-slate-100 border border-slate-800 focus:border-yellow-400 focus:outline-none p-4 h-72 overflow-y-auto font-mono text-xs cursor-text"
               >
@@ -585,7 +594,7 @@ export function ContainerInspector({
                   </p>
                 ) : (
                   <div className="inline">
-                    <AnsiOutput text={ttyOutput} />
+                    <AnsiOutput text={ttyOutput} showCursor focused={consoleFocused} />
                   </div>
                 )}
               </div>

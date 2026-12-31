@@ -74,6 +74,9 @@ export class ContainerNativeLogService {
         'ALTER TABLE container_log_cursors ADD COLUMN container_created_unix INTEGER DEFAULT 0'
       );
     }
+    if (!cols.some((c) => c.name === 'removed')) {
+      this.db.exec('ALTER TABLE container_log_cursors ADD COLUMN removed INTEGER DEFAULT 0');
+    }
   }
 
   getRetentionMode() {
@@ -130,8 +133,8 @@ export class ContainerNativeLogService {
   }
 
   isHistoricalComplete() {
-    const cursors = this.listCursors();
-    return cursors.length > 0 && cursors.every((c) => c.lagSeconds <= 60);
+    const activeCursors = this.listCursors().filter((c) => !c.removed);
+    return activeCursors.length > 0 && activeCursors.every((c) => c.lagSeconds <= 60);
   }
 
   setRetentionMode(mode) {
@@ -169,13 +172,14 @@ export class ContainerNativeLogService {
     const now = new Date().toISOString();
     this.db
       .prepare(
-        `INSERT INTO container_log_cursors (container_name, container_id, last_log_unix, created_unix, container_created_unix, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO container_log_cursors (container_name, container_id, last_log_unix, created_unix, container_created_unix, removed, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?)
          ON CONFLICT(container_name) DO UPDATE SET
            container_id = excluded.container_id,
            last_log_unix = excluded.last_log_unix,
            created_unix = CASE WHEN excluded.created_unix > 0 THEN excluded.created_unix ELSE container_log_cursors.created_unix END,
            container_created_unix = CASE WHEN excluded.container_created_unix > 0 THEN excluded.container_created_unix ELSE container_log_cursors.container_created_unix END,
+           removed = 0,
            updated_at = excluded.updated_at`
       )
       .run(
@@ -194,6 +198,30 @@ export class ContainerNativeLogService {
     const plain = path.resolve(this.logDir, `docker-log-nativo-${safeContainer}-${dateKey}.log`);
     const gz = path.resolve(this.logDir, `docker-log-nativo-${safeContainer}-${dateKey}.log.tar.gz`);
     return fs.existsSync(plain) || fs.existsSync(gz);
+  }
+
+  /**
+   * Marks containers that no longer exist in Docker as `removed = 1`
+   * so admins can see logs can no longer be extracted without blocking 100% completion.
+   * Preserves all harvested .log / .tar.gz audit files on disk.
+   */
+  pruneRemovedContainers(existingNames = []) {
+    const valid = new Set(
+      Array.from(existingNames || []).map((name) => sanitizeContainerName(name))
+    );
+    const rows = this.db.prepare('SELECT container_name, removed FROM container_log_cursors').all();
+    const updateStmt = this.db.prepare(
+      'UPDATE container_log_cursors SET removed = ? WHERE container_name = ?'
+    );
+    let markedRemoved = 0;
+    for (const row of rows) {
+      const shouldBeRemoved = valid.has(row.container_name) ? 0 : 1;
+      if (Number(row.removed || 0) !== shouldBeRemoved) {
+        updateStmt.run(shouldBeRemoved, row.container_name);
+        if (shouldBeRemoved === 1) markedRemoved += 1;
+      }
+    }
+    return markedRemoved;
   }
 
   resetCursors(fromDate = '') {
@@ -234,42 +262,45 @@ export class ContainerNativeLogService {
   listCursors() {
     const rows = this.db
       .prepare(
-        'SELECT container_name, container_id, last_log_unix, created_unix, container_created_unix, updated_at FROM container_log_cursors ORDER BY container_name ASC'
+        'SELECT container_name, container_id, last_log_unix, created_unix, container_created_unix, removed, updated_at FROM container_log_cursors ORDER BY removed ASC, container_name ASC'
       )
       .all();
     const nowUnix = Math.floor(Date.now() / 1000);
     const nowIso = new Date(nowUnix * 1000).toISOString();
 
     return rows.map((r) => {
+      const removed = Boolean(r.removed);
       const lastUnix = Number(r.last_log_unix || 0);
       const startUnix = Number(r.created_unix || 0);
       const containerCreatedUnix = Number(r.container_created_unix || 0);
       const lagSeconds = Math.max(0, nowUnix - lastUnix);
-      let lagLabel = 'Al día';
-      const totalDays = Math.floor(lagSeconds / 86400);
-      if (totalDays >= 365) {
-        const y = Math.floor(totalDays / 365);
-        const remDays = totalDays % 365;
-        const mo = Math.floor(remDays / 30);
-        const d = remDays % 30;
-        lagLabel = `${y}a ${mo}mes ${d}d atrás`;
-      } else if (totalDays >= 30) {
-        const mo = Math.floor(totalDays / 30);
-        const d = totalDays % 30;
-        lagLabel = `${mo}mes ${d}d atrás`;
-      } else if (totalDays >= 1) {
-        const h = Math.floor((lagSeconds % 86400) / 3600);
-        lagLabel = `${totalDays}d ${h}h atrás`;
-      } else if (lagSeconds >= 3600) {
-        const h = Math.floor(lagSeconds / 3600);
-        const m = Math.floor((lagSeconds % 3600) / 60);
-        lagLabel = `${h}h ${m}m atrás`;
-      } else if (lagSeconds >= 60) {
-        const m = Math.floor(lagSeconds / 60);
-        const s = lagSeconds % 60;
-        lagLabel = `${m}m ${s}s atrás`;
-      } else if (lagSeconds > 10) {
-        lagLabel = `${lagSeconds}s atrás`;
+      let lagLabel = removed ? 'No existe' : 'Al día';
+      if (!removed) {
+        const totalDays = Math.floor(lagSeconds / 86400);
+        if (totalDays >= 365) {
+          const y = Math.floor(totalDays / 365);
+          const remDays = totalDays % 365;
+          const mo = Math.floor(remDays / 30);
+          const d = remDays % 30;
+          lagLabel = `${y}a ${mo}mes ${d}d atrás`;
+        } else if (totalDays >= 30) {
+          const mo = Math.floor(totalDays / 30);
+          const d = totalDays % 30;
+          lagLabel = `${mo}mes ${d}d atrás`;
+        } else if (totalDays >= 1) {
+          const h = Math.floor((lagSeconds % 86400) / 3600);
+          lagLabel = `${totalDays}d ${h}h atrás`;
+        } else if (lagSeconds >= 3600) {
+          const h = Math.floor(lagSeconds / 3600);
+          const m = Math.floor((lagSeconds % 3600) / 60);
+          lagLabel = `${h}h ${m}m atrás`;
+        } else if (lagSeconds >= 60) {
+          const m = Math.floor(lagSeconds / 60);
+          const s = lagSeconds % 60;
+          lagLabel = `${m}m ${s}s atrás`;
+        } else if (lagSeconds > 10) {
+          lagLabel = `${lagSeconds}s atrás`;
+        }
       }
 
       let progressPercent = 100;
@@ -283,6 +314,7 @@ export class ContainerNativeLogService {
       return {
         containerName: r.container_name,
         containerId: r.container_id,
+        removed,
         containerCreatedUnix,
         containerCreatedIso:
           containerCreatedUnix > 0 ? new Date(containerCreatedUnix * 1000).toISOString() : null,
@@ -294,7 +326,7 @@ export class ContainerNativeLogService {
         lagSeconds,
         lagLabel,
         progressPercent,
-        caughtUp: lagSeconds <= 60,
+        caughtUp: !removed && lagSeconds <= 60,
         updatedAt: r.updated_at
       };
     });

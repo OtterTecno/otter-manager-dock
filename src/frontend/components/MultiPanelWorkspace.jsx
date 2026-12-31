@@ -277,6 +277,7 @@ function TiledPanel({
   const [user, setUser] = useState('root');
   const [showResources, setShowResources] = useState(false);
   const [stats, setStats] = useState(null);
+  const [terminalFocused, setTerminalFocused] = useState(false);
   const wsRef = useRef(null);
   const boxRef = useRef(null);
 
@@ -373,6 +374,10 @@ function TiledPanel({
     wsRef.current = ws;
     setTtyOutput('');
 
+    ws.onopen = () => {
+      boxRef.current?.focus();
+    };
+
     ws.onmessage = (ev) => {
       setTtyOutput((prev) => applyTerminalChunk(prev, ev.data));
     };
@@ -432,22 +437,25 @@ function TiledPanel({
   }
 
   const slotStyle = isExpanded
-    ? { left: '0%', top: '0%', width: '100%', height: '100%', zIndex: 20 }
+    ? {
+        '--slot-x': '0%',
+        '--slot-y': '0%',
+        '--slot-w': '100%',
+        '--slot-h': '100%',
+        zIndex: 20
+      }
     : {
-        left: `${zone.x}%`,
-        top: `${zone.y}%`,
-        width: `${zone.w}%`,
-        height: `${zone.h}%`
+        '--slot-x': `${zone.x}%`,
+        '--slot-y': `${zone.y}%`,
+        '--slot-w': `${zone.w}%`,
+        '--slot-h': `${zone.h}%`
       };
 
   return (
-    <div
-      style={slotStyle}
-      className="lg:absolute lg:p-1.5 transition-all duration-150"
-    >
-      <div className="h-[340px] lg:h-full w-full bg-white dark:bg-slate-900 rounded-xl border border-slate-300 dark:border-slate-700 shadow-xs flex flex-col overflow-hidden">
+    <div style={slotStyle} className="workspace-slot transition-all duration-150">
+      <div className="h-[360px] lg:h-full w-full bg-white dark:bg-slate-900 rounded-xl border border-slate-300 dark:border-slate-700 shadow-xs flex flex-col overflow-hidden">
         {/* Panel Header */}
-        <div className="px-2.5 py-2 bg-slate-100 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-2.5 py-2 bg-slate-100 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <span className="px-1.5 py-0.5 rounded bg-yellow-400 text-slate-900 font-mono text-[10px] font-black shrink-0">
               #{index + 1}
@@ -657,6 +665,8 @@ function TiledPanel({
             ref={boxRef}
             tabIndex={0}
             onKeyDown={handleTerminalKeyDown}
+            onFocus={() => setTerminalFocused(true)}
+            onBlur={() => setTerminalFocused(false)}
             onClick={() => boxRef.current?.focus()}
             style={{ fontSize: `${fontSize}px` }}
             className="flex-1 bg-slate-950 text-emerald-300 p-3 font-mono overflow-y-auto whitespace-pre-wrap break-all cursor-text focus:outline-none focus:ring-2 focus:ring-inset focus:ring-yellow-400"
@@ -666,7 +676,13 @@ function TiledPanel({
             ) : !wsConnected ? (
               <span className="text-slate-500">{t('workspace.connectTerminalHint')}</span>
             ) : (
-              ttyOutput || 'Conectado...'
+              <>
+                {ttyOutput || ''}
+                <span
+                  aria-hidden="true"
+                  className={terminalFocused ? 'terminal-cursor' : 'terminal-cursor-idle'}
+                />
+              </>
             )}
           </div>
         )}

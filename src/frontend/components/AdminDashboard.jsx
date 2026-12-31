@@ -4891,16 +4891,23 @@ export function AdminDashboard({ user }) {
                           {/* Mobile Native Cursors Cards */}
                           <div className="md:hidden divide-y divide-yellow-100 dark:divide-slate-800">
                             {nativeCursors.map((cur) => (
-                              <div key={cur.containerName} className="p-3.5 space-y-2 text-xs">
+                              <div
+                                key={cur.containerName}
+                                className={`p-3.5 space-y-2 text-xs ${
+                                  cur.removed ? 'bg-red-500/5 opacity-80' : ''
+                                }`}
+                              >
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="font-bold text-slate-800 dark:text-white truncate">
                                     {cur.containerName}
                                   </span>
                                   <span
                                     className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                      cur.caughtUp
-                                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
-                                        : 'bg-yellow-400/20 text-amber-700 dark:text-yellow-300'
+                                      cur.removed
+                                        ? 'bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30'
+                                        : cur.caughtUp
+                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                          : 'bg-yellow-400/20 text-amber-700 dark:text-yellow-300'
                                     }`}
                                   >
                                     {cur.lagLabel}
@@ -4920,7 +4927,11 @@ export function AdminDashboard({ user }) {
                                       : '—'}
                                   </p>
                                 </div>
-                                {cur.caughtUp || (cur.progressPercent ?? 0) >= 100 ? (
+                                {cur.removed ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30">
+                                    ✕ Eliminado · Sin extracción
+                                  </span>
+                                ) : cur.caughtUp || (cur.progressPercent ?? 0) >= 100 ? (
                                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30">
                                     ✓ Consolidado
                                   </span>
@@ -4957,10 +4968,16 @@ export function AdminDashboard({ user }) {
                               {nativeCursors.map((cur) => (
                                 <tr
                                   key={cur.containerName}
-                                  className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/40"
+                                  className={
+                                    cur.removed
+                                      ? 'bg-red-500/5 opacity-75'
+                                      : 'hover:bg-yellow-50/40 dark:hover:bg-slate-800/40'
+                                  }
                                 >
                                   <td className="px-3.5 py-2 font-sans font-bold text-slate-800 dark:text-white">
-                                    {cur.containerName}
+                                    <span className={cur.removed ? 'line-through text-slate-400' : ''}>
+                                      {cur.containerName}
+                                    </span>
                                   </td>
                                   <td className="px-3.5 py-2 text-slate-500 dark:text-slate-400">
                                     {cur.containerCreatedIso
@@ -4976,7 +4993,11 @@ export function AdminDashboard({ user }) {
                                     {new Date(cur.nowIso).toLocaleString()}
                                   </td>
                                   <td className="px-3.5 py-2">
-                                    {cur.caughtUp || (cur.progressPercent ?? 0) >= 100 ? (
+                                    {cur.removed ? (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-sans font-bold bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30">
+                                        ✕ Eliminado · Sin extracción
+                                      </span>
+                                    ) : cur.caughtUp || (cur.progressPercent ?? 0) >= 100 ? (
                                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-sans font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30">
                                         ✓ Consolidado
                                       </span>
@@ -4997,9 +5018,11 @@ export function AdminDashboard({ user }) {
                                   <td className="px-3.5 py-2 text-right">
                                     <span
                                       className={`px-2 py-0.5 rounded-full text-[10px] font-sans font-bold ${
-                                        cur.caughtUp
-                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
-                                          : 'bg-yellow-400/20 text-amber-700 dark:text-yellow-300'
+                                        cur.removed
+                                          ? 'bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30'
+                                          : cur.caughtUp
+                                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                            : 'bg-yellow-400/20 text-amber-700 dark:text-yellow-300'
                                       }`}
                                     >
                                       {cur.lagLabel}
