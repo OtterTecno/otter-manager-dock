@@ -173,10 +173,15 @@ export function LiveStatsMonitor({ hostId }) {
         <button
           type="button"
           onClick={() => setPaused((p) => !p)}
-          className="px-3.5 py-2 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          title={paused ? t('monitor.resumeBtn') : t('monitor.pauseBtn')}
+          aria-label={paused ? t('monitor.resumeBtn') : t('monitor.pauseBtn')}
+          className={`p-1.5 cursor-pointer transition ${
+            paused
+              ? 'text-emerald-500 hover:text-emerald-400'
+              : 'text-amber-500 hover:text-amber-400'
+          }`}
         >
-          {paused ? <PlayIcon className="w-3.5 h-3.5" /> : <StopIcon className="w-3.5 h-3.5" />}
-          {paused ? t('monitor.resumeBtn') : t('monitor.pauseBtn')}
+          {paused ? <PlayIcon className="w-4 h-4" /> : <StopIcon className="w-4 h-4" />}
         </button>
       </section>
 

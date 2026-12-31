@@ -122,6 +122,14 @@ export async function remoteHostRoutes(fastify) {
     {
       preHandler: [fastify.requireAdmin],
       schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'containerId'],
+          properties: {
+            id: { type: 'string', minLength: 3, maxLength: 64, pattern: '^[a-zA-Z0-9-]+$' },
+            containerId: { type: 'string', minLength: 3, maxLength: 128, pattern: '^[a-zA-Z0-9._-]+$' }
+          }
+        },
         body: {
           type: 'object',
           required: ['action'],

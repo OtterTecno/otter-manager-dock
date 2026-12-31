@@ -4,7 +4,7 @@ import { createHostController } from '../controllers/host.controller.js';
 export async function hostRoutes(fastify) {
   const controller = createHostController(fastify.hostService);
 
-  fastify.get('/', { preHandler: [fastify.requireAuth] }, controller.list);
+  fastify.get('/', { preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])] }, controller.list);
 
   fastify.post(
     '/',
@@ -91,7 +91,7 @@ export async function hostRoutes(fastify) {
   fastify.get(
     '/:id/containers',
     {
-      preHandler: [fastify.requireAuth],
+      preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])],
       schema: {
         params: {
           type: 'object',
@@ -142,7 +142,7 @@ export async function hostRoutes(fastify) {
   fastify.delete(
     '/:id/containers/:containerId',
     {
-      preHandler: [fastify.requireRoles(['admin', 'operator'])],
+      preHandler: [fastify.requireAdmin],
       schema: {
         params: {
           type: 'object',
@@ -160,7 +160,7 @@ export async function hostRoutes(fastify) {
   fastify.get(
     '/:id/containers/:containerId/inspect',
     {
-      preHandler: [fastify.requireAuth],
+      preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])],
       schema: {
         params: {
           type: 'object',
@@ -178,7 +178,7 @@ export async function hostRoutes(fastify) {
   fastify.get(
     '/:id/containers/:containerId/logs',
     {
-      preHandler: [fastify.requireAuth],
+      preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])],
       schema: {
         params: {
           type: 'object',
@@ -204,7 +204,7 @@ export async function hostRoutes(fastify) {
   fastify.get(
     '/:id/containers/:containerId/stats',
     {
-      preHandler: [fastify.requireAuth],
+      preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])],
       schema: {
         params: {
           type: 'object',
@@ -222,7 +222,7 @@ export async function hostRoutes(fastify) {
   fastify.get(
     '/:id/containers/:containerId/top',
     {
-      preHandler: [fastify.requireAuth],
+      preHandler: [fastify.requireRoles(['admin', 'operator', 'auditor'])],
       schema: {
         params: {
           type: 'object',

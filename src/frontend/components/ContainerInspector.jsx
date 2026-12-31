@@ -1,7 +1,18 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../api.js';
 import { useI18n } from '../i18n/I18nContext.jsx';
-import { CubeIcon, CloseIcon, RefreshIcon, CopyIcon, CheckIcon } from './Icons.jsx';
+import {
+  CubeIcon,
+  CloseIcon,
+  RefreshIcon,
+  CopyIcon,
+  CheckIcon,
+  LinkIcon,
+  UnlinkIcon,
+  TrashIcon,
+  PlayIcon,
+  StopIcon
+} from './Icons.jsx';
 import { ContainerEditor } from './ContainerEditor.jsx';
 
 const TAB_IDS = [
@@ -526,17 +537,21 @@ export function ContainerInspector({
                     <button
                       type="button"
                       onClick={() => setConsoleConnected(false)}
-                      className="px-3 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                      title={t('hosts.disconnect')}
+                      aria-label={t('hosts.disconnect')}
+                      className="p-1 text-red-500 hover:text-red-400 cursor-pointer transition"
                     >
-                      {t('hosts.disconnect')}
+                      <UnlinkIcon className="w-4 h-4" />
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setConsoleConnected(true)}
-                      className="px-3 py-1 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                      title={t('hosts.connect')}
+                      aria-label={t('hosts.connect')}
+                      className="p-1 text-emerald-500 hover:text-emerald-400 cursor-pointer transition"
                     >
-                      {t('hosts.connect')}
+                      <LinkIcon className="w-4 h-4" />
                     </button>
                   )}
                   {consoleConnected && (
@@ -549,9 +564,11 @@ export function ContainerInspector({
                 <button
                   type="button"
                   onClick={() => setTtyOutput('')}
-                  className="px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold cursor-pointer"
+                  title={t('inspector.consoleClear')}
+                  aria-label={t('inspector.consoleClear')}
+                  className="p-1 text-slate-400 hover:text-yellow-500 cursor-pointer transition"
                 >
-                  {t('inspector.consoleClear')}
+                  <TrashIcon className="w-4 h-4" />
                 </button>
               </div>
 
@@ -753,27 +770,25 @@ export function ContainerInspector({
                 <button
                   type="button"
                   onClick={() => setLiveLogs((prev) => !prev)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  title={liveLogs ? 'LIVE (Pausar)' : 'PAUSED (Reanudar)'}
+                  aria-label={liveLogs ? 'Pause live logs' : 'Resume live logs'}
+                  className={`p-1 transition cursor-pointer ${
                     liveLogs
-                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
-                      : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                      ? 'text-emerald-500 hover:text-emerald-400'
+                      : 'text-slate-400 hover:text-yellow-500'
                   }`}
                 >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      liveLogs ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-                    }`}
-                  />
-                  {liveLogs ? 'LIVE' : 'PAUSED'}
+                  {liveLogs ? <StopIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
                 </button>
                 <button
                   type="button"
                   onClick={() => loadLogs({ silent: false })}
                   disabled={logsLoading}
-                  className="px-2.5 py-1 rounded-lg bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  title={t('inspector.refresh')}
+                  aria-label={t('inspector.refresh')}
+                  className="p-1 text-slate-500 dark:text-slate-400 hover:text-yellow-500 cursor-pointer disabled:opacity-40 transition"
                 >
-                  <RefreshIcon className={`w-3.5 h-3.5 ${logsLoading ? 'animate-spin' : ''}`} />
-                  {t('inspector.refresh')}
+                  <RefreshIcon className={`w-4 h-4 ${logsLoading ? 'animate-spin' : ''}`} />
                 </button>
               </div>
             </div>

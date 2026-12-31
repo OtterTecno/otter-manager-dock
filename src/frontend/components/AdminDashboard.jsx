@@ -5,6 +5,7 @@ import { ThemeToggle } from '../theme/ThemeContext.jsx';
 import { ContainerInspector } from './ContainerInspector.jsx';
 import { TerminalDrawer } from './TerminalDrawer.jsx';
 import { LiveStatsMonitor } from './LiveStatsMonitor.jsx';
+import { MultiPanelWorkspace } from './MultiPanelWorkspace.jsx';
 import { useToast } from './ToastContext.jsx';
 import {
   ServerIcon,
@@ -1203,6 +1204,21 @@ export function AdminDashboard({ user }) {
             <span>{t('nav.networks')}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('workspace');
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'workspace'
+              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+              }`}
+          >
+            <TerminalIcon className="w-4 h-4" />
+            <span>{t('nav.workspace')}</span>
+          </button>
+
           <div className="pt-3 mt-2 border-t border-yellow-100 dark:border-slate-800 space-y-1">
             <div className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
               {t('nav.secObs')}
@@ -1378,7 +1394,9 @@ export function AdminDashboard({ user }) {
           ? t('images.title')
           : activeTab === 'networks'
             ? t('networks.title')
-            : activeTab === 'users'
+            : activeTab === 'workspace'
+              ? t('workspace.title')
+              : activeTab === 'users'
               ? t('users.title')
               : activeTab === 'tools'
                 ? t('tools.title')
@@ -1403,7 +1421,9 @@ export function AdminDashboard({ user }) {
           ? t('images.subtitle')
           : activeTab === 'networks'
             ? t('networks.subtitle')
-            : activeTab === 'users'
+            : activeTab === 'workspace'
+              ? t('workspace.subtitle')
+              : activeTab === 'users'
               ? t('users.subtitle')
               : activeTab === 'tools'
                 ? t('tools.subtitle')
@@ -1479,21 +1499,21 @@ export function AdminDashboard({ user }) {
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
-                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
+                title={`${t('containers.newShort').replace('+ ', '')}${t('containers.newLong')}`}
+                aria-label={`${t('containers.newShort').replace('+ ', '')}${t('containers.newLong')}`}
+                className="p-1.5 text-yellow-500 hover:text-yellow-400 transition cursor-pointer"
               >
-                <PlusIcon className="w-4 h-4" />
-                <span>{t('containers.newShort').replace('+ ', '')}</span>
-                <span className="hidden sm:inline">{t('containers.newLong')}</span>
+                <PlusIcon className="w-5 h-5" />
               </button>
             ) : activeTab === 'users' && isAdmin ? (
               <button
                 type="button"
                 onClick={() => setShowCreateUserModal(true)}
-                className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
+                title={`${t('users.newShort').replace('+ ', '')}${t('users.newLong')}`}
+                aria-label={`${t('users.newShort').replace('+ ', '')}${t('users.newLong')}`}
+                className="p-1.5 text-yellow-500 hover:text-yellow-400 transition cursor-pointer"
               >
-                <PlusIcon className="w-4 h-4" />
-                <span>{t('users.newShort').replace('+ ', '')}</span>
-                <span className="hidden sm:inline">{t('users.newLong')}</span>
+                <PlusIcon className="w-5 h-5" />
               </button>
             ) : null}
           </div>
@@ -1506,9 +1526,11 @@ export function AdminDashboard({ user }) {
               <button
                 type="button"
                 onClick={() => setError('')}
-                className="shrink-0 text-xs font-bold underline cursor-pointer"
+                title={t('common.close')}
+                aria-label={t('common.close')}
+                className="shrink-0 p-1 text-red-500 hover:text-red-400 cursor-pointer"
               >
-                {t('common.close')}
+                <CloseIcon className="w-4 h-4" />
               </button>
             </div>
           )}
@@ -1800,7 +1822,7 @@ export function AdminDashboard({ user }) {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-3 shrink-0">
                           {h.status === 'connected' && (
                             <button
                               type="button"
@@ -1810,7 +1832,7 @@ export function AdminDashboard({ user }) {
                               }}
                               title={t('hosts.viewContainers')}
                               aria-label={t('hosts.viewContainers')}
-                              className="w-9 h-9 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 inline-flex items-center justify-center transition cursor-pointer"
+                              className="p-1 text-yellow-500 hover:text-yellow-400 transition cursor-pointer"
                             >
                               <CubeIcon className="w-4 h-4" />
                             </button>
@@ -1821,7 +1843,7 @@ export function AdminDashboard({ user }) {
                               onClick={() => handleOpenHostLogs(h)}
                               title={t('settings.viewHostLogs')}
                               aria-label={t('settings.viewHostLogs')}
-                              className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 hover:bg-yellow-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center transition cursor-pointer"
+                              className="p-1 text-slate-500 dark:text-slate-400 hover:text-yellow-500 transition cursor-pointer"
                             >
                               <FileTextIcon className="w-4 h-4" />
                             </button>
@@ -1834,7 +1856,7 @@ export function AdminDashboard({ user }) {
                                   onClick={() => handleHostConnection(h.id, 'disconnect')}
                                   title={t('hosts.disconnect')}
                                   aria-label={t('hosts.disconnect')}
-                                  className="w-9 h-9 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 inline-flex items-center justify-center transition cursor-pointer"
+                                  className="p-1 text-amber-500 hover:text-amber-400 transition cursor-pointer"
                                 >
                                   <UnlinkIcon className="w-4 h-4" />
                                 </button>
@@ -1844,7 +1866,7 @@ export function AdminDashboard({ user }) {
                                   onClick={() => handleHostConnection(h.id, 'connect')}
                                   title={t('hosts.connect')}
                                   aria-label={t('hosts.connect')}
-                                  className="w-9 h-9 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 inline-flex items-center justify-center transition cursor-pointer"
+                                  className="p-1 text-emerald-500 hover:text-emerald-400 transition cursor-pointer"
                                 >
                                   <LinkIcon className="w-4 h-4" />
                                 </button>
@@ -1854,7 +1876,7 @@ export function AdminDashboard({ user }) {
                                 onClick={() => setDeleteHostTarget(h)}
                                 title={t('common.delete')}
                                 aria-label={t('common.delete')}
-                                className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 inline-flex items-center justify-center transition cursor-pointer"
+                                className="p-1 text-red-500 hover:text-red-400 transition cursor-pointer"
                               >
                                 <TrashIcon className="w-4 h-4" />
                               </button>
@@ -2324,6 +2346,12 @@ export function AdminDashboard({ user }) {
                 </div>
               </section>
             </>
+          ) : activeTab === 'workspace' ? (
+            <MultiPanelWorkspace
+              hostId={selectedHostId}
+              containers={containers}
+              readOnly={isAuditor}
+            />
           ) : activeTab === 'monitor' ? (
             <LiveStatsMonitor hostId={selectedHostId} />
           ) : activeTab === 'images' ? (
@@ -2417,9 +2445,11 @@ export function AdminDashboard({ user }) {
                   <button
                     type="button"
                     onClick={() => setImageNotice('')}
-                    className="underline cursor-pointer"
+                    title={t('common.close')}
+                    aria-label={t('common.close')}
+                    className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 cursor-pointer"
                   >
-                    {t('common.close')}
+                    <CloseIcon className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
@@ -2435,12 +2465,13 @@ export function AdminDashboard({ user }) {
                     className="w-full rounded-xl border border-yellow-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-400"
                   />
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-3 shrink-0">
                   <button
                     type="button"
                     onClick={loadData}
-                    title="Refresh"
-                    className="px-3.5 py-2.5 rounded-xl border border-yellow-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-yellow-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    title={t('inspector.refresh')}
+                    aria-label={t('inspector.refresh')}
+                    className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-yellow-500 transition cursor-pointer"
                   >
                     <RefreshIcon className="w-4 h-4" />
                   </button>
@@ -2449,10 +2480,11 @@ export function AdminDashboard({ user }) {
                       type="button"
                       disabled={pruningImages}
                       onClick={handlePruneImages}
-                      className="px-4 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
+                      title={pruningImages ? t('images.pruningBtn') : t('images.pruneBtn')}
+                      aria-label={t('images.pruneBtn')}
+                      className="p-1.5 text-amber-500 hover:text-red-500 transition cursor-pointer disabled:opacity-40"
                     >
-                      <TrashIcon className="w-3.5 h-3.5" />
-                      {pruningImages ? t('images.pruningBtn') : t('images.pruneBtn')}
+                      <TrashIcon className="w-4 h-4" />
                     </button>
                   )}
                 </div>
@@ -3011,9 +3043,11 @@ export function AdminDashboard({ user }) {
                   <button
                     type="button"
                     onClick={() => setNetworkNotice('')}
-                    className="underline cursor-pointer"
+                    title={t('common.close')}
+                    aria-label={t('common.close')}
+                    className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 cursor-pointer"
                   >
-                    {t('common.close')}
+                    <CloseIcon className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
@@ -3029,12 +3063,13 @@ export function AdminDashboard({ user }) {
                     className="w-full rounded-xl border border-yellow-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-400"
                   />
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-3 shrink-0">
                   <button
                     type="button"
                     onClick={loadData}
-                    title="Refresh"
-                    className="px-3.5 py-2.5 rounded-xl border border-yellow-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-yellow-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    title={t('inspector.refresh')}
+                    aria-label={t('inspector.refresh')}
+                    className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-yellow-500 transition cursor-pointer"
                   >
                     <RefreshIcon className="w-4 h-4" />
                   </button>
@@ -3043,19 +3078,21 @@ export function AdminDashboard({ user }) {
                       <button
                         type="button"
                         onClick={() => setShowCreateNetworkForm((prev) => !prev)}
-                        className="px-4 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                        title={t('networks.newBtn')}
+                        aria-label={t('networks.newBtn')}
+                        className="p-1.5 text-yellow-500 hover:text-yellow-400 transition cursor-pointer"
                       >
-                        <PlusIcon className="w-3.5 h-3.5" />
-                        {t('networks.newBtn')}
+                        <PlusIcon className="w-5 h-5" />
                       </button>
                       <button
                         type="button"
                         disabled={pruningNetworks}
                         onClick={handlePruneNetworks}
-                        className="px-4 py-2.5 rounded-xl border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-yellow-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        title={pruningNetworks ? t('networks.pruningBtn') : t('networks.pruneBtn')}
+                        aria-label={t('networks.pruneBtn')}
+                        className="p-1.5 text-amber-500 hover:text-red-500 transition cursor-pointer disabled:opacity-40"
                       >
-                        <TrashIcon className="w-3.5 h-3.5" />
-                        {pruningNetworks ? t('networks.pruningBtn') : t('networks.pruneBtn')}
+                        <TrashIcon className="w-4 h-4" />
                       </button>
                     </>
                   )}
@@ -3484,10 +3521,11 @@ export function AdminDashboard({ user }) {
                                                       inspectedNetwork.details.id
                                                     )
                                                   }
-                                                  className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                                  title="Asignar contenedor a esta red"
+                                                  aria-label="Asignar contenedor"
+                                                  className="p-1.5 text-yellow-500 hover:text-yellow-400 cursor-pointer disabled:opacity-35 transition"
                                                 >
-                                                  <LinkIcon className="w-3.5 h-3.5" />
-                                                  Asignar
+                                                  <LinkIcon className="w-4 h-4" />
                                                 </button>
                                               </div>
                                             )}
@@ -3580,14 +3618,17 @@ export function AdminDashboard({ user }) {
                       </span>
                     </div>
                     {u.id !== user?.id && (
-                      <button
-                        type="button"
-                        onClick={() => setDeleteUserTarget(u)}
-                        className="w-full py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <TrashIcon className="w-3.5 h-3.5" />
-                        {t('users.deleteBtn')}
-                      </button>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setDeleteUserTarget(u)}
+                          title={t('users.deleteBtn')}
+                          aria-label={t('users.deleteBtn')}
+                          className="p-1 text-red-500 hover:text-red-400 cursor-pointer transition"
+                        >
+                          <TrashIcon className="w-4 h-4" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))}
@@ -3633,10 +3674,11 @@ export function AdminDashboard({ user }) {
                               <button
                                 type="button"
                                 onClick={() => setDeleteUserTarget(u)}
-                                className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 hover:border-red-200 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                title={t('common.delete')}
+                                aria-label={t('common.delete')}
+                                className="p-1 text-red-500 hover:text-red-400 cursor-pointer transition"
                               >
-                                <TrashIcon className="w-3.5 h-3.5" />
-                                {t('common.delete')}
+                                <TrashIcon className="w-4 h-4" />
                               </button>
                             )}
                           </td>
@@ -3661,10 +3703,11 @@ export function AdminDashboard({ user }) {
                   <button
                     type="button"
                     onClick={() => setShowCreateGroupModal(true)}
-                    className="rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold text-xs px-3.5 py-2 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                    title="Nuevo Grupo"
+                    aria-label="Nuevo Grupo"
+                    className="p-1.5 text-yellow-500 hover:text-yellow-400 cursor-pointer shrink-0 transition"
                   >
-                    <PlusIcon className="w-3.5 h-3.5" />
-                    Nuevo Grupo
+                    <PlusIcon className="w-5 h-5" />
                   </button>
                 </div>
 
@@ -3869,35 +3912,36 @@ export function AdminDashboard({ user }) {
                             {rh.status === 'connected' ? 'Online' : 'Offline'}
                           </span>
                           {isAdmin && (
-                            <>
+                            <div className="inline-flex items-center gap-2.5">
                               <button
                                 type="button"
                                 onClick={() => handleToggleRemoteInspect(rh, 'containers')}
                                 title="Administrar recursos por gRPC"
-                                className="px-3 py-1.5 rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50 dark:bg-slate-800 hover:bg-yellow-100 dark:hover:bg-slate-700 text-slate-800 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                aria-label="Gestionar"
+                                className="p-1 text-yellow-500 hover:text-yellow-400 cursor-pointer transition"
                               >
-                                <CubeIcon className="w-3.5 h-3.5" />
-                                Gestionar
+                                <CubeIcon className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"
                                 disabled={testingRemoteId === rh.id}
                                 onClick={() => handleTestRemoteHost(rh.id)}
                                 title="Probar canal gRPC"
-                                className="px-3 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                aria-label="Probar gRPC"
+                                className="p-1 text-emerald-500 hover:text-emerald-400 cursor-pointer disabled:opacity-40 transition"
                               >
-                                <LinkIcon className="w-3.5 h-3.5" />
-                                {testingRemoteId === rh.id ? 'Probando...' : 'Probar gRPC'}
+                                <LinkIcon className="w-4 h-4" />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteRemoteHost(rh.id)}
                                 title={t('common.delete')}
-                                className="p-1.5 text-red-500 hover:text-red-600 dark:text-red-400 cursor-pointer"
+                                aria-label={t('common.delete')}
+                                className="p-1 text-red-500 hover:text-red-400 cursor-pointer transition"
                               >
                                 <TrashIcon className="w-4 h-4" />
                               </button>
-                            </>
+                            </div>
                           )}
                         </div>
                       </div>
@@ -4114,20 +4158,24 @@ export function AdminDashboard({ user }) {
                       {t('backup.exportImportDesc')}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-4">
                     <button
                       type="button"
                       onClick={() =>
                         handleDownloadArchive('/api/backups/export', 'otter-dock-config.json')
                       }
-                      className="px-4 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                      title={t('backup.exportBtn')}
+                      aria-label={t('backup.exportBtn')}
+                      className="p-1.5 text-yellow-500 hover:text-yellow-400 cursor-pointer transition"
                     >
-                      <DownloadIcon className="w-4 h-4" />
-                      {t('backup.exportBtn')}
+                      <DownloadIcon className="w-5 h-5" />
                     </button>
-                    <label className="px-4 py-2.5 rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50 dark:bg-slate-800 hover:bg-yellow-100 dark:hover:bg-slate-700 text-slate-800 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
-                      <RefreshIcon className="w-4 h-4" />
-                      {importingBackup ? t('backup.importingBtn') : t('backup.importBtn')}
+                    <label
+                      title={importingBackup ? t('backup.importingBtn') : t('backup.importBtn')}
+                      aria-label={t('backup.importBtn')}
+                      className="p-1.5 text-slate-500 dark:text-slate-300 hover:text-yellow-500 cursor-pointer transition"
+                    >
+                      <RefreshIcon className={`w-5 h-5 ${importingBackup ? 'animate-spin' : ''}`} />
                       <input
                         type="file"
                         accept=".json,application/json"
@@ -4562,7 +4610,7 @@ export function AdminDashboard({ user }) {
                           onClick={() => handleRunJobNow(job.id)}
                           title={t('settings.runNow')}
                           aria-label={t('settings.runNow')}
-                          className="px-3.5 py-3 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          className="p-2 text-yellow-500 hover:text-yellow-400 inline-flex items-center justify-center cursor-pointer disabled:opacity-40 transition"
                         >
                           <RefreshIcon
                             className={`w-4 h-4 ${runningJobId === job.id ? 'animate-spin' : ''}`}
@@ -4614,7 +4662,7 @@ export function AdminDashboard({ user }) {
                           onClick={() => handleRunJobNow(job.id)}
                           title={t('settings.runNow')}
                           aria-label={t('settings.runNow')}
-                          className="px-3.5 py-3 rounded-xl bg-yellow-100 dark:bg-slate-800 hover:bg-yellow-200 dark:hover:bg-slate-700 text-slate-900 dark:text-yellow-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          className="p-2 text-yellow-500 hover:text-yellow-400 inline-flex items-center justify-center cursor-pointer disabled:opacity-40 transition"
                         >
                           <RefreshIcon
                             className={`w-4 h-4 ${runningJobId === job.id ? 'animate-spin' : ''}`}
@@ -4956,10 +5004,10 @@ export function AdminDashboard({ user }) {
                         )
                       }
                       title="Descargar logs del día anterior (.tar.gz)"
-                      className="px-3.5 py-2 rounded-xl border border-yellow-300 dark:border-slate-700 bg-yellow-50 dark:bg-slate-800 hover:bg-yellow-100 dark:hover:bg-slate-700 text-slate-800 dark:text-yellow-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer h-[38px]"
+                      aria-label="Descargar logs del día anterior"
+                      className="p-2 text-yellow-500 hover:text-yellow-400 cursor-pointer transition"
                     >
-                      <DownloadIcon className="w-3.5 h-3.5" />
-                      Día anterior (.tar.gz)
+                      <DownloadIcon className="w-5 h-5" />
                     </button>
                     {isAdmin && (
                       <>
@@ -5022,7 +5070,8 @@ export function AdminDashboard({ user }) {
                       type="button"
                       onClick={loadData}
                       title="Actualizar lista"
-                      className="ml-auto p-1.5 rounded-lg border border-yellow-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-yellow-500 cursor-pointer"
+                      aria-label="Actualizar lista"
+                      className="ml-auto p-1 text-slate-500 dark:text-slate-400 hover:text-yellow-500 cursor-pointer transition"
                     >
                       <RefreshIcon className="w-4 h-4" />
                     </button>
