@@ -184,6 +184,8 @@ export function AdminDashboard({ user }) {
   const [backups, setBackups] = useState([]);
   const [backupLabel, setBackupLabel] = useState('');
   const [importingBackup, setImportingBackup] = useState(false);
+  const [restoreBackupTarget, setRestoreBackupTarget] = useState(null);
+  const [deleteBackupTarget, setDeleteBackupTarget] = useState(null);
   const [settingsTick, setSettingsTick] = useState(() => Date.now());
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -776,21 +778,24 @@ export function AdminDashboard({ user }) {
     }
   }
 
-  async function handleRestoreBackup(fileName) {
-    if (!window.confirm(`¿Restaurar toda la configuración desde "${fileName}"?`)) return;
+  async function handleConfirmRestoreBackup() {
+    if (!restoreBackupTarget) return;
     try {
-      await api.restoreBackup(fileName);
-      toast.success(`Configuración restaurada desde ${fileName}`);
+      await api.restoreBackup(restoreBackupTarget.fileName);
+      toast.success(`Configuración restaurada desde ${restoreBackupTarget.fileName}`);
+      setRestoreBackupTarget(null);
       await loadData();
     } catch (err) {
       setError(err.message);
     }
   }
 
-  async function handleDeleteBackup(fileName) {
+  async function handleConfirmDeleteBackup() {
+    if (!deleteBackupTarget) return;
     try {
-      await api.deleteBackup(fileName);
-      toast.success(`Backup eliminado: ${fileName}`);
+      await api.deleteBackup(deleteBackupTarget.fileName);
+      toast.success(`Backup eliminado: ${deleteBackupTarget.fileName}`);
+      setDeleteBackupTarget(null);
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -4084,7 +4089,7 @@ export function AdminDashboard({ user }) {
                               <div className="inline-flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => handleRestoreBackup(b.fileName)}
+                                  onClick={() => setRestoreBackupTarget(b)}
                                   title="Restaurar este punto de backup"
                                   className="p-1 text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 cursor-pointer"
                                 >
@@ -4105,7 +4110,7 @@ export function AdminDashboard({ user }) {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteBackup(b.fileName)}
+                                  onClick={() => setDeleteBackupTarget(b)}
                                   title={t('common.delete')}
                                   className="p-1 text-red-500 hover:text-red-600 dark:text-red-400 cursor-pointer"
                                 >
@@ -5108,6 +5113,74 @@ export function AdminDashboard({ user }) {
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Restore Backup Dialog */}
+      {restoreBackupTarget && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-md p-5 sm:p-6 space-y-4">
+            <h3 className="font-bold text-slate-900 dark:text-white text-lg">
+              Restaurar Punto de Backup
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+              ¿Seguro que deseas restaurar toda la configuración desde{' '}
+              <span className="font-bold font-mono text-slate-900 dark:text-yellow-300 break-all">
+                {restoreBackupTarget.fileName}
+              </span>
+              ? Esto reemplazará ajustes, tareas Cron, hosts, remotos y grupos actuales.
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRestoreBackupTarget(null)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRestoreBackup}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-sm font-bold cursor-pointer"
+              >
+                Restaurar ahora
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Backup Dialog */}
+      {deleteBackupTarget && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-700 shadow-2xl w-full max-w-sm p-5 sm:p-6 space-y-4">
+            <h3 className="font-bold text-slate-900 dark:text-white text-lg">
+              Eliminar Punto de Backup
+            </h3>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              ¿Seguro que deseas eliminar{' '}
+              <span className="font-bold font-mono text-slate-900 dark:text-white break-all">
+                {deleteBackupTarget.fileName}
+              </span>
+              ?
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteBackupTarget(null)}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold cursor-pointer"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteBackup}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold cursor-pointer"
+              >
+                {t('common.delete')}
+              </button>
             </div>
           </div>
         </div>
