@@ -27,6 +27,7 @@ import { CronLogService } from './services/cron-log.service.js';
 import { AuditLogService } from './services/audit-log.service.js';
 import { DockerLogService } from './services/docker-log.service.js';
 import { ContainerStatsLogService } from './services/container-stats-log.service.js';
+import { ContainerNativeLogService } from './services/container-native-log.service.js';
 import { securityPlugin } from './plugins/security.plugin.js';
 import { websocketPlugin } from './plugins/websocket.plugin.js';
 import { authRoutes } from './routes/auth.routes.js';
@@ -93,6 +94,11 @@ export async function buildApp() {
     logDir: config.logDir,
     settingsRepository
   });
+  const containerNativeLogService = new ContainerNativeLogService({
+    logDir: config.logDir,
+    db,
+    settingsRepository
+  });
   const userRepository = new UserRepository({
     db,
     adminEmail: config.adminEmail,
@@ -105,7 +111,8 @@ export async function buildApp() {
     cronLogService,
     auditLogService,
     dockerLogService,
-    containerStatsLogService
+    containerStatsLogService,
+    containerNativeLogService
   ];
 
   const cronModule = createCronModule({
@@ -114,6 +121,7 @@ export async function buildApp() {
     healthLogService,
     cronLogService,
     containerStatsLogService,
+    containerNativeLogService,
     loggers: allLoggers,
     logger: fastify.log,
     onHostsChecked: () => fastify.wsHub?.broadcastHostsState()

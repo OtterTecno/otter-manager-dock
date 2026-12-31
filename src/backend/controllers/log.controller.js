@@ -176,6 +176,55 @@ export function createLogController({ healthLogService, loggers = [] }) {
         message: `Tolerancias docker stats actualizadas: CPU >= ${data.cpuPercent}%, RAM >= ${data.memoryMb} MB, Red >= ${data.networkKb} KB`
       });
       return reply.code(200).send({ data });
+    },
+
+    async listNativeCursors(_request, reply) {
+      const nativeLogger = loggers.find((l) => typeof l.listCursors === 'function');
+      const data = nativeLogger ? nativeLogger.listCursors() : [];
+      const retentionMode = nativeLogger ? nativeLogger.getRetentionMode() : 'unlimited';
+      const historicalComplete = nativeLogger ? nativeLogger.isHistoricalComplete() : false;
+      const startFromUnix = nativeLogger ? nativeLogger.getStartFromUnix() : 0;
+      const startFromDate =
+        startFromUnix > 0 ? new Date(startFromUnix * 1000).toISOString().slice(0, 10) : '';
+      return reply.code(200).send({ data, retentionMode, historicalComplete, startFromDate });
+    },
+
+    async resetNativeCursors(request, reply) {
+      const fromDate = request.body?.fromDate || '';
+      const nativeLogger = loggers.find((l) => typeof l.resetCursors === 'function');
+      if (nativeLogger) {
+        nativeLogger.resetCursors(fromDate);
+      }
+      request.server.auditLogService?.writeAudit({
+        level: 'warn',
+        action: 'NATIVE_LOG_CURSORS_RESET',
+        user: request.user?.email,
+        ip: request.ip,
+        message: fromDate
+          ? `Cursores de logs nativos reiniciados desde fecha: ${fromDate}`
+          : 'Cursores de logs nativos reiniciados para backfill histórico desde creación'
+      });
+      return reply.code(200).send({ ok: true, fromDate });
+    },
+
+    async updateNativeRetention(request, reply) {
+      const nativeLogger = loggers.find((l) => typeof l.setRetentionMode === 'function');
+      if (!nativeLogger) {
+        return reply.code(404).send({ error: 'Servicio de logs nativos no disponible' });
+      }
+      try {
+        const mode = nativeLogger.setRetentionMode(request.body.mode);
+        request.server.auditLogService?.writeAudit({
+          level: 'info',
+          action: 'CONFIG_NATIVE_LOG_RETENTION',
+          user: request.user?.email,
+          ip: request.ip,
+          message: `Modo de retención docker_log_nativo actualizado a: ${mode}`
+        });
+        return reply.code(200).send({ data: { mode } });
+      } catch (err) {
+        return reply.code(err.statusCode || 400).send({ error: err.message });
+      }
     }
   };
 }

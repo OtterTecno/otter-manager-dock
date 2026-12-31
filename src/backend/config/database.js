@@ -98,6 +98,13 @@ export function createDatabase(dbPath) {
       last_metrics TEXT,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS container_log_cursors (
+      container_name TEXT PRIMARY KEY,
+      container_id TEXT NOT NULL,
+      last_log_unix INTEGER NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // Safe migration: if existing users table CHECK constraint lacks 'auditor', rebuild it

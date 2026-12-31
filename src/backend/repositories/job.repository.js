@@ -5,6 +5,7 @@ export const HOST_HEALTH_JOB_ID = 'job-host-health-check';
 export const LOG_ROTATION_JOB_ID = 'job-log-rotation-compress';
 export const CONTAINER_STATS_JOB_ID = 'job-container-stats-monitor';
 export const CONTAINER_STATS_STREAM_JOB_ID = 'job-container-stats-stream';
+export const CONTAINER_NATIVE_LOGS_JOB_ID = 'job-container-native-logs';
 
 export class JobRepository extends BaseRepository {
   constructor(db) {
@@ -54,6 +55,14 @@ export class JobRepository extends BaseRepository {
           'Captura continuamente cada variación en tiempo real (stream) de todos los contenedores activos y la guarda en config/log/conteiner_log/.',
         enabled: 0,
         intervalSeconds: 1
+      },
+      {
+        id: CONTAINER_NATIVE_LOGS_JOB_ID,
+        name: 'Docker Log Contenedor Nativo (docker logs)',
+        description:
+          'Extrae logs nativos (stdout/stderr) por contenedor cada 5 minutos en config/log/docker_log_nativo/ con cursor en SQLite y catch-up cada 30s para históricos.',
+        enabled: 0,
+        intervalSeconds: 300
       }
     ];
 

@@ -151,6 +151,7 @@ export async function fetchDockerContainers(hostRecord, timeoutMs = 5000) {
       ip: extractPrimaryIp(c.NetworkSettings),
       stack,
       ports: formatPorts(c.Ports),
+      createdUnix: Number(c.Created || 0),
       createdAt: c.Created ? new Date(c.Created * 1000).toISOString() : ''
     };
   });
@@ -518,6 +519,36 @@ export async function fetchDockerContainerStats(hostRecord, containerId, timeout
     diskWrite: formatBytesHuman(writeBytes),
     pids: Number(stats.pids_stats?.current || 0)
   };
+}
+
+/**
+ * Fetches native `docker logs --timestamps --since <since> --until <until>` for a container.
+ */
+export async function fetchDockerContainerLogsRange(
+  hostRecord,
+  containerId,
+  { since = 0, until = 0 } = {},
+  timeoutMs = 10000
+) {
+  const safeId = encodeURIComponent(containerId);
+  const qs = new URLSearchParams({
+    stdout: '1',
+    stderr: '1',
+    timestamps: '1'
+  });
+  if (since > 0) qs.set('since', String(Math.floor(since)));
+  if (until > 0) qs.set('until', String(Math.floor(until)));
+
+  const { body } = await dockerRequest(hostRecord, {
+    method: 'GET',
+    path: `/containers/${safeId}/logs?${qs.toString()}`,
+    timeoutMs
+  });
+
+  return String(body || '')
+    .split('\n')
+    .map((line) => line.replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim())
+    .filter(Boolean);
 }
 
 function parseDockerStatsFrame(stats) {

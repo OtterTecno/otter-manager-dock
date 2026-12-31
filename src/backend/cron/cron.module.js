@@ -19,6 +19,7 @@ export function createCronModule({
   healthLogService,
   cronLogService,
   containerStatsLogService,
+  containerNativeLogService,
   loggers = [],
   logger,
   onHostsChecked
@@ -29,6 +30,7 @@ export function createCronModule({
     healthLogService,
     cronLogService,
     containerStatsLogService,
+    containerNativeLogService,
     loggers,
     logger,
     onHostsChecked

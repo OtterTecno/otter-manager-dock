@@ -126,4 +126,45 @@ export async function logRoutes(fastify) {
     },
     controller.updateStatsTolerance
   );
+
+  fastify.get(
+    '/native-cursors',
+    { preHandler: [fastify.requireAdmin] },
+    controller.listNativeCursors
+  );
+
+  fastify.post(
+    '/native-cursors/reset',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            fromDate: { type: 'string', maxLength: 32 }
+          }
+        }
+      }
+    },
+    controller.resetNativeCursors
+  );
+
+  fastify.post(
+    '/native-retention',
+    {
+      preHandler: [fastify.requireAdmin],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['mode'],
+          additionalProperties: false,
+          properties: {
+            mode: { type: 'string', enum: ['unlimited', 'rotating'] }
+          }
+        }
+      }
+    },
+    controller.updateNativeRetention
+  );
 }

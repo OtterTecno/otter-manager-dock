@@ -3,12 +3,14 @@ import {
   HOST_HEALTH_JOB_ID,
   LOG_ROTATION_JOB_ID,
   CONTAINER_STATS_JOB_ID,
-  CONTAINER_STATS_STREAM_JOB_ID
+  CONTAINER_STATS_STREAM_JOB_ID,
+  CONTAINER_NATIVE_LOGS_JOB_ID
 } from '../repositories/job.repository.js';
 import {
   fetchDockerHostInfo,
   fetchDockerContainers,
   fetchDockerContainerStats,
+  fetchDockerContainerLogsRange,
   openDockerContainerStatsStream
 } from './docker-client.service.js';
 
@@ -19,6 +21,7 @@ export class SchedulerService {
     healthLogService,
     cronLogService,
     containerStatsLogService,
+    containerNativeLogService,
     loggers = [],
     logger,
     onHostsChecked
@@ -28,16 +31,23 @@ export class SchedulerService {
     this.healthLogService = healthLogService;
     this.cronLogService = cronLogService;
     this.containerStatsLogService = containerStatsLogService;
+    this.containerNativeLogService = containerNativeLogService;
     this.loggers = loggers;
     this.logger = logger;
     this.onHostsChecked = onHostsChecked;
     this.timers = new Map();
+    this.nextRunAt = new Map();
     this.running = new Set();
     this.statsStreamClosers = [];
+    this.nativeCatchupTimer = null;
   }
 
   async listJobs() {
-    return this.jobRepository.findAll();
+    const jobs = await this.jobRepository.findAll();
+    return jobs.map((j) => ({
+      ...j,
+      nextRunAt: this.nextRunAt.has(j.id) ? new Date(this.nextRunAt.get(j.id)).toISOString() : null
+    }));
   }
 
   async startAllEnabled() {
@@ -56,6 +66,10 @@ export class SchedulerService {
     }
     this.timers.clear();
     this.#stopStatsStream();
+    if (this.nativeCatchupTimer) {
+      clearTimeout(this.nativeCatchupTimer);
+      this.nativeCatchupTimer = null;
+    }
   }
 
   #stopStatsStream() {
@@ -123,6 +137,7 @@ export class SchedulerService {
     if (jobId === CONTAINER_STATS_STREAM_JOB_ID) {
       this.#stopStatsStream();
     }
+    this.nextRunAt.delete(jobId);
     const existing = this.timers.get(jobId);
     if (existing) {
       clearInterval(existing);
@@ -146,6 +161,7 @@ export class SchedulerService {
       nextRun.setDate(nextRun.getDate() + 1);
     }
     const delayMs = Math.max(1000, nextRun.getTime() - now.getTime());
+    this.nextRunAt.set(job.id, Date.now() + delayMs);
 
     const timer = setTimeout(() => {
       this.runJobNow(job.id, 'schedule')
@@ -182,7 +198,9 @@ export class SchedulerService {
     }
 
     const intervalMs = Math.max(1, Number(job.intervalSeconds || 30)) * 1000;
+    this.nextRunAt.set(job.id, Date.now() + intervalMs);
     const timer = setInterval(() => {
+      this.nextRunAt.set(job.id, Date.now() + intervalMs);
       this.runJobNow(job.id, 'schedule').catch((err) => {
         this.logger?.error({ err, jobId: job.id }, 'Scheduled job execution failed');
       });
@@ -277,6 +295,32 @@ export class SchedulerService {
         return updated;
       }
 
+      if (id === CONTAINER_NATIVE_LOGS_JOB_ID) {
+        const { message, needsCatchup } = await this.#runContainerNativeLogsHarvester(job);
+        const updated = await this.jobRepository.recordRun(id, { status: 'ok', message });
+        this.cronLogService?.writeExecution({
+          jobId: job.id,
+          jobName: job.name,
+          status: 'ok',
+          message,
+          durationMs: Date.now() - startedAt,
+          trigger
+        });
+        if (needsCatchup && updated?.enabled) {
+          if (this.nativeCatchupTimer) clearTimeout(this.nativeCatchupTimer);
+          this.nextRunAt.set(CONTAINER_NATIVE_LOGS_JOB_ID, Date.now() + 20000);
+          this.nativeCatchupTimer = setTimeout(() => {
+            this.nativeCatchupTimer = null;
+            this.runJobNow(CONTAINER_NATIVE_LOGS_JOB_ID, 'catchup').catch(() => {});
+          }, 20000);
+          this.nativeCatchupTimer.unref?.();
+        }
+        if (this.onHostsChecked) {
+          Promise.resolve(this.onHostsChecked()).catch(() => {});
+        }
+        return updated;
+      }
+
       const errorMsg = `Handler no implementado para ${id}`;
       this.cronLogService?.writeExecution({
         jobId: job.id,
@@ -307,6 +351,74 @@ export class SchedulerService {
     } finally {
       this.running.delete(id);
     }
+  }
+
+  async #runContainerNativeLogsHarvester(job) {
+    const hosts = await this.hostRepository.findAll();
+    const connectedHosts = hosts.filter((h) => h.status === 'connected');
+    if (connectedHosts.length === 0) {
+      return { message: 'Sin hosts conectados para extraer docker logs', needsCatchup: false };
+    }
+
+    const windowSec = Math.max(60, Number(job.intervalSeconds || 300));
+    const nowUnix = Math.floor(Date.now() / 1000);
+    let totalLines = 0;
+    let processedContainers = 0;
+    let needsCatchup = false;
+
+    for (const host of connectedHosts) {
+      const containers = await fetchDockerContainers(host);
+      for (const c of containers) {
+        try {
+          let sinceUnix = this.containerNativeLogService?.getCursor(c.name);
+          const startFromUnix = this.containerNativeLogService?.getStartFromUnix() || 0;
+          const baselineUnix = Math.max(c.createdUnix || 0, startFromUnix);
+          if (sinceUnix === null || sinceUnix === undefined) {
+            // Check existing logs on disk so we never re-extract already harvested ranges
+            const existingOnDiskUnix = this.containerNativeLogService?.getLatestLoggedUnix(c.name) || 0;
+            const effectiveStart = Math.max(baselineUnix, existingOnDiskUnix);
+            sinceUnix = effectiveStart > 0 ? effectiveStart : nowUnix - windowSec;
+          }
+
+          if (sinceUnix >= nowUnix) continue;
+
+          // Adaptive catch-up window: 1 day/tick when >1d behind, 1 hour/tick when >1h behind, normal window when near real-time
+          const lagSec = nowUnix - sinceUnix;
+          const stepSec = lagSec > 86400 ? 86400 : lagSec > 3600 ? 3600 : windowSec;
+          const untilUnix = Math.min(nowUnix, sinceUnix + stepSec);
+          if (untilUnix < nowUnix) {
+            needsCatchup = true;
+          }
+
+          const lines = await fetchDockerContainerLogsRange(host, c.id, {
+            since: sinceUnix,
+            until: untilUnix
+          });
+
+          const written = this.containerNativeLogService?.writeLines({
+            hostId: host.id,
+            hostName: host.name,
+            containerId: c.id,
+            containerName: c.name,
+            sinceUnix,
+            untilUnix,
+            lines
+          }) || 0;
+
+          this.containerNativeLogService?.setCursor(c.name, c.id, untilUnix, baselineUnix || c.createdUnix || 0);
+          totalLines += written;
+          processedContainers += 1;
+        } catch {
+          // Skip transient container log errors
+        }
+      }
+    }
+
+    const suffix = needsCatchup ? ' (catch-up automático en 20s)' : ' (al día)';
+    return {
+      message: `${processedContainers} contenedor(es), ${totalLines} línea(s) guardadas${suffix}`,
+      needsCatchup
+    };
   }
 
   async #runContainerStatsMonitor() {

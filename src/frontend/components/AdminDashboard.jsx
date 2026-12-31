@@ -96,6 +96,9 @@ export function AdminDashboard({ user }) {
   const [jobTimes, setJobTimes] = useState({});
   const [runningJobId, setRunningJobId] = useState('');
   const [logFiles, setLogFiles] = useState([]);
+  const [logTypeFilter, setLogTypeFilter] = useState('all');
+  const [logPeriodFilter, setLogPeriodFilter] = useState('all');
+  const [logSearch, setLogSearch] = useState('');
   const [logRetentionDays, setLogRetentionDays] = useState('7');
   const [expandedLogFile, setExpandedLogFile] = useState({
     fileName: '',
@@ -167,6 +170,11 @@ export function AdminDashboard({ user }) {
     memoryMb: '10',
     networkKb: '100'
   });
+  const [nativeCursors, setNativeCursors] = useState([]);
+  const [nativeRetentionMode, setNativeRetentionMode] = useState('unlimited');
+  const [nativeHistoricalComplete, setNativeHistoricalComplete] = useState(false);
+  const [nativeStartDate, setNativeStartDate] = useState('');
+  const [settingsTick, setSettingsTick] = useState(() => Date.now());
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
   const [showCreateGroupModal, setShowCreateGroupModal] = useState(false);
@@ -224,7 +232,7 @@ export function AdminDashboard({ user }) {
     setLoading(true);
     setError('');
     try {
-      const [hostsRes, usersRes, groupsRes, jobsRes, logFilesRes, remoteHostsRes, nodeModeRes, tolRes] = await Promise.all([
+      const [hostsRes, usersRes, groupsRes, jobsRes, logFilesRes, remoteHostsRes, nodeModeRes, tolRes, cursorsRes] = await Promise.all([
         api.getHosts(),
         isAdmin ? api.getUsers() : Promise.resolve({ data: [] }),
         isAdmin ? api.getGroups() : Promise.resolve({ data: [] }),
@@ -236,7 +244,10 @@ export function AdminDashboard({ user }) {
           : Promise.resolve({ data: { masterModeEnabled: false, agentModeEnabled: false, agentToken: '' } }),
         isAdmin
           ? api.getStatsTolerance().catch(() => ({ data: null }))
-          : Promise.resolve({ data: null })
+          : Promise.resolve({ data: null }),
+        isAdmin
+          ? api.getNativeLogCursors().catch(() => ({ data: [] }))
+          : Promise.resolve({ data: [] })
       ]);
       const fetchedHosts = hostsRes.data || [];
       setHosts(fetchedHosts);
@@ -244,6 +255,12 @@ export function AdminDashboard({ user }) {
       setGroups(groupsRes.data || []);
       setLogFiles(logFilesRes.data || []);
       setRemoteHosts(remoteHostsRes.data || []);
+      setNativeCursors(cursorsRes?.data || []);
+      if (cursorsRes?.retentionMode) setNativeRetentionMode(cursorsRes.retentionMode);
+      setNativeHistoricalComplete(Boolean(cursorsRes?.historicalComplete));
+      if (cursorsRes?.startFromDate && !nativeStartDate) {
+        setNativeStartDate(cursorsRes.startFromDate);
+      }
       if (nodeModeRes?.data) {
         setNodeMode(nodeModeRes.data);
       }
@@ -328,6 +345,25 @@ export function AdminDashboard({ user }) {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if ((activeTab !== 'settings' && activeTab !== 'native-logs') || !isAdmin) return undefined;
+    const tickTimer = window.setInterval(() => setSettingsTick(Date.now()), 1000);
+    const timer = window.setInterval(() => {
+      api
+        .getNativeLogCursors()
+        .then((res) => {
+          setNativeCursors(res?.data || []);
+          if (res?.retentionMode) setNativeRetentionMode(res.retentionMode);
+          setNativeHistoricalComplete(Boolean(res?.historicalComplete));
+        })
+        .catch(() => {});
+    }, 10000);
+    return () => {
+      window.clearInterval(tickTimer);
+      window.clearInterval(timer);
+    };
+  }, [activeTab, isAdmin]);
 
   useEffect(() => {
     let ws;
@@ -636,6 +672,20 @@ export function AdminDashboard({ user }) {
     }
   }
 
+  async function handleUpdateNativeRetention(mode) {
+    try {
+      const res = await api.updateNativeLogRetention(mode);
+      if (res.data?.mode) setNativeRetentionMode(res.data.mode);
+      toast.success(
+        mode === 'unlimited'
+          ? 'Logs nativos configurados sin límite (conservar todo)'
+          : 'Logs nativos configurados en modo rotativo por días'
+      );
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function handleSaveStatsTolerance(e) {
     e.preventDefault();
     try {
@@ -941,14 +991,17 @@ export function AdminDashboard({ user }) {
           </button>
         </div>
 
-        <nav className="p-4 space-y-1.5">
+        <nav className="p-4 space-y-1">
+          <div className="px-3.5 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            Infraestructura
+          </div>
           <button
             type="button"
             onClick={() => {
               setActiveTab('hosts');
               setMobileMenuOpen(false);
             }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'hosts'
+            className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'hosts'
               ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
               : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
               }`}
@@ -963,7 +1016,7 @@ export function AdminDashboard({ user }) {
               setActiveTab('containers');
               setMobileMenuOpen(false);
             }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'containers'
+            className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'containers'
               ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
               : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
               }`}
@@ -975,25 +1028,10 @@ export function AdminDashboard({ user }) {
           <button
             type="button"
             onClick={() => {
-              setActiveTab('monitor');
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'monitor'
-              ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
-              }`}
-          >
-            <ActivityIcon className="w-4 h-4" />
-            <span>{t('nav.monitor')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
               setActiveTab('images');
               setMobileMenuOpen(false);
             }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'images'
+            className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'images'
               ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
               : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
               }`}
@@ -1008,7 +1046,7 @@ export function AdminDashboard({ user }) {
               setActiveTab('networks');
               setMobileMenuOpen(false);
             }}
-            className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'networks'
+            className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'networks'
               ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
               : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
               }`}
@@ -1017,60 +1055,115 @@ export function AdminDashboard({ user }) {
             <span>{t('nav.networks')}</span>
           </button>
 
-          {isAdmin && (
+          <div className="pt-3 mt-2 border-t border-yellow-100 dark:border-slate-800 space-y-1">
+            <div className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+              Observabilidad
+            </div>
             <button
               type="button"
               onClick={() => {
-                setActiveTab('users');
+                setActiveTab('monitor');
                 setMobileMenuOpen(false);
               }}
-              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'users'
+              className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'monitor'
                 ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
                 }`}
             >
-              <UsersIcon className="w-4 h-4" />
-              <span>{t('nav.users')}</span>
+              <ActivityIcon className="w-4 h-4" />
+              <span>{t('nav.monitor')}</span>
             </button>
-          )}
 
-          {(isAdmin || isAuditor) && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('tools');
-                setMobileMenuOpen(false);
-              }}
-              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'tools'
-                ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
-                }`}
-            >
-              <WrenchIcon className="w-4 h-4" />
-              <span>{t('nav.tools')}</span>
-            </button>
-          )}
+            {(isAdmin || isAuditor) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('tools');
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'tools'
+                  ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                  }`}
+              >
+                <FileTextIcon className="w-4 h-4" />
+                <span>{t('nav.tools')}</span>
+              </button>
+            )}
+
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('native-logs');
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'native-logs'
+                  ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                  }`}
+              >
+                <TerminalIcon className="w-4 h-4" />
+                <span>Logs Nativos</span>
+              </button>
+            )}
+          </div>
 
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('settings');
-                setMobileMenuOpen(false);
-              }}
-              className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'settings'
-                ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
-                }`}
-            >
-              <SettingsIcon className="w-4 h-4" />
-              <span>{t('nav.settings')}</span>
-            </button>
+            <div className="pt-3 mt-2 border-t border-yellow-100 dark:border-slate-800 space-y-1">
+              <div className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                Administración
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('users');
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'users'
+                  ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                  }`}
+              >
+                <UsersIcon className="w-4 h-4" />
+                <span>{t('nav.users')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('settings');
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'settings'
+                  ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                  }`}
+              >
+                <SettingsIcon className="w-4 h-4" />
+                <span>Procesos y Cron</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('node-mode');
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'node-mode'
+                  ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
+                  }`}
+              >
+                <WrenchIcon className="w-4 h-4" />
+                <span>Modo de Nodo</span>
+              </button>
+            </div>
           )}
 
           {(isAdmin || isAuditor) && nodeMode.masterModeEnabled && (
-            <div className="pt-3 mt-3 border-t border-yellow-100 dark:border-slate-800 space-y-1">
-              <div className="px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+            <div className="pt-3 mt-2 border-t border-yellow-100 dark:border-slate-800 space-y-1">
+              <div className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                 {t('nav.remoteSection')}
               </div>
               <button
@@ -1079,7 +1172,7 @@ export function AdminDashboard({ user }) {
                   setActiveTab('remote-hosts');
                   setMobileMenuOpen(false);
                 }}
-                className={`w-full px-3.5 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'remote-hosts'
+                className={`w-full px-3.5 py-2 rounded-xl font-semibold text-sm flex items-center gap-2.5 transition cursor-pointer ${activeTab === 'remote-hosts'
                   ? 'bg-yellow-100 dark:bg-yellow-400/15 text-slate-900 dark:text-yellow-300'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-yellow-50 dark:hover:bg-slate-800'
                   }`}
@@ -1137,7 +1230,11 @@ export function AdminDashboard({ user }) {
                 ? t('tools.title')
                 : activeTab === 'remote-hosts'
                   ? t('nav.remoteHosts')
-                  : t('settings.title');
+                  : activeTab === 'native-logs'
+                    ? 'Logs Nativos (docker logs)'
+                    : activeTab === 'node-mode'
+                      ? 'Modo de Nodo (Master / Agente)'
+                      : 'Procesos y Cron';
 
   const headerSubtitle =
     activeTab === 'hosts'
@@ -1156,7 +1253,11 @@ export function AdminDashboard({ user }) {
                 ? t('tools.subtitle')
                 : activeTab === 'remote-hosts'
                   ? 'Conecta servidores Docker remotos mediante el contenedor Otter Dock Agent'
-                  : t('settings.subtitle');
+                  : activeTab === 'native-logs'
+                    ? 'Extracción y consolidación histórica por contenedor (stdout/stderr) en config/log/docker_log_nativo/'
+                    : activeTab === 'node-mode'
+                      ? 'Configura este servidor como nodo Master (para administrar remotos) o como nodo Agente'
+                      : t('settings.subtitle');
 
   return (
     <div className="min-h-screen flex bg-yellow-50/40 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
@@ -3567,7 +3668,7 @@ docker run -d --name otter-agent --restart unless-stopped \\
                 )}
               </section>
             </div>
-          ) : activeTab === 'settings' ? (
+          ) : activeTab === 'node-mode' ? (
             <section className="w-full space-y-4">
               {/* Node Mode: Master & Agent */}
               <div className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-4">
@@ -3655,85 +3756,49 @@ docker run -d --name otter-agent --restart unless-stopped \\
                   </div>
                 )}
               </div>
-
-              {/* Docker Stats Log Tolerance */}
-              <form
-                onSubmit={handleSaveStatsTolerance}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-4"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 shrink-0 rounded-xl bg-yellow-100 dark:bg-slate-800 text-yellow-700 dark:text-yellow-400 flex items-center justify-center">
-                    <ActivityIcon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-slate-900 dark:text-white">
-                      Tolerancia de registro (docker stats)
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Solo se guarda una nueva línea en <code className="font-mono">conteiner_log/</code> cuando la variación respecto al registro anterior supera al menos una de estas tolerancias.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                      CPU (Δ %)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min={0}
-                      max={100}
-                      value={statsTolerance.cpuPercent}
-                      onChange={(e) =>
-                        setStatsTolerance((prev) => ({ ...prev, cpuPercent: e.target.value }))
-                      }
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                      Memoria (Δ MB)
-                    </label>
-                    <input
-                      type="number"
-                      step="1"
-                      min={0}
-                      max={102400}
-                      value={statsTolerance.memoryMb}
-                      onChange={(e) =>
-                        setStatsTolerance((prev) => ({ ...prev, memoryMb: e.target.value }))
-                      }
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                      Red (Δ KB)
-                    </label>
-                    <input
-                      type="number"
-                      step="10"
-                      min={0}
-                      max={10485760}
-                      value={statsTolerance.networkKb}
-                      onChange={(e) =>
-                        setStatsTolerance((prev) => ({ ...prev, networkKb: e.target.value }))
-                      }
-                      className={inputClass}
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="py-3 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
-                  >
-                    {t('settings.saveInterval')}
-                  </button>
-                </div>
-              </form>
-
-              {jobs.map((job) => (
+            </section>
+          ) : activeTab === 'settings' || activeTab === 'native-logs' ? (
+            <section className="w-full space-y-4">
+              {(activeTab === 'native-logs'
+                ? [
+                    {
+                      key: 'native-logs',
+                      title: 'Docker Log Contenedor Nativo (docker logs)',
+                      legend:
+                        'Extrae los logs nativos (stdout/stderr) de cada contenedor en archivos separados dentro de config/log/docker_log_nativo/. Guarda el cursor del último log en SQLite y, si hay historial atrasado, realiza catch-up automático cada 20 segundos hasta quedar consolidado.',
+                      ids: ['job-container-native-logs']
+                    }
+                  ]
+                : [
+                    {
+                      key: 'system',
+                      title: 'Sistema, Salud y Rotación de Logs',
+                      legend:
+                        'Verifica la disponibilidad de los hosts Docker y comprime automáticamente a .tar.gz los logs de días anteriores a la hora configurada.',
+                      ids: ['job-host-health-check', 'job-log-rotation-compress']
+                    },
+                    {
+                      key: 'stats',
+                      title: 'Monitoreo de Recursos (docker stats)',
+                      legend:
+                        'Registra métricas de CPU, Memoria, Red y Disco por contenedor en config/log/conteiner_log/. Puedes usar captura por intervalo (cada N segundos) o Stream continuo con tolerancias.',
+                      ids: ['job-container-stats-monitor', 'job-container-stats-stream']
+                    }
+                  ]
+              ).map((section) => {
+                const sectionJobs = jobs.filter((j) => section.ids.includes(j.id));
+                if (sectionJobs.length === 0) return null;
+                return (
+                  <div key={section.key} className="space-y-3 pt-2">
+                    <div className="rounded-xl bg-yellow-50/70 dark:bg-slate-900 border border-yellow-200 dark:border-slate-800 px-4 py-3">
+                      <h4 className="text-sm font-bold text-slate-900 dark:text-yellow-300">
+                        {section.title}
+                      </h4>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                        {section.legend}
+                      </p>
+                    </div>
+                    {sectionJobs.map((job) => (
                 <div
                   key={job.id}
                   className="bg-white dark:bg-slate-900 rounded-2xl border border-yellow-200 dark:border-slate-800 shadow-xs p-5 sm:p-6 space-y-4"
@@ -3769,9 +3834,67 @@ docker run -d --name otter-agent --restart unless-stopped \\
                   </div>
 
                   {job.id === 'job-container-stats-stream' ? (
-                    <div className="rounded-xl bg-yellow-50/70 dark:bg-slate-800 border border-yellow-200 dark:border-slate-700 px-4 py-2.5 text-xs font-mono font-bold text-slate-700 dark:text-yellow-300">
-                      Modo: Stream continuo (docker stats --stream → config/log/conteiner_log/)
-                    </div>
+                    <form onSubmit={handleSaveStatsTolerance} className="space-y-3">
+                      <div className="rounded-xl bg-yellow-50/70 dark:bg-slate-800 border border-yellow-200 dark:border-slate-700 px-4 py-2.5 text-xs font-mono font-bold text-slate-700 dark:text-yellow-300">
+                        Modo: Stream continuo (docker stats --stream → config/log/conteiner_log/)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            Tolerancia CPU (Δ %)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={0}
+                            max={100}
+                            value={statsTolerance.cpuPercent}
+                            onChange={(e) =>
+                              setStatsTolerance((prev) => ({ ...prev, cpuPercent: e.target.value }))
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            Tolerancia Memoria (Δ MB)
+                          </label>
+                          <input
+                            type="number"
+                            step="1"
+                            min={0}
+                            max={102400}
+                            value={statsTolerance.memoryMb}
+                            onChange={(e) =>
+                              setStatsTolerance((prev) => ({ ...prev, memoryMb: e.target.value }))
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                            Tolerancia Red (Δ KB)
+                          </label>
+                          <input
+                            type="number"
+                            step="10"
+                            min={0}
+                            max={10485760}
+                            value={statsTolerance.networkKb}
+                            onChange={(e) =>
+                              setStatsTolerance((prev) => ({ ...prev, networkKb: e.target.value }))
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="py-3 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-slate-900 text-xs font-bold cursor-pointer"
+                        >
+                          {t('settings.saveInterval')}
+                        </button>
+                      </div>
+                    </form>
                   ) : job.id === 'job-log-rotation-compress' ? (
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                       <div className="sm:col-span-7">
@@ -3821,9 +3944,22 @@ docker run -d --name otter-agent --restart unless-stopped \\
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                       <div className="sm:col-span-7">
-                        <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                          {t('settings.intervalLabel')}
-                        </label>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                            {t('settings.intervalLabel')}
+                          </label>
+                          {(() => {
+                            const sec = Number(jobIntervals[job.id] ?? job.intervalSeconds) || 0;
+                            const mins = sec / 60;
+                            const minStr = Number.isInteger(mins) ? String(mins) : mins.toFixed(2);
+                            const hrs = sec >= 3600 ? ` · ${(sec / 3600).toFixed(1)} h` : '';
+                            return (
+                              <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-yellow-400">
+                                ≈ {minStr} min{hrs}
+                              </span>
+                            );
+                          })()}
+                        </div>
                         <input
                           type="number"
                           min={1}
@@ -3870,6 +4006,33 @@ docker run -d --name otter-agent --restart unless-stopped \\
                           : t('settings.never')}
                       </span>
                     </div>
+                    {job.enabled && job.nextRunAt && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          Próxima ejecución
+                        </span>
+                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                          {(() => {
+                            const diffSec = Math.max(
+                              0,
+                              Math.ceil((new Date(job.nextRunAt).getTime() - settingsTick) / 1000)
+                            );
+                            const timeStr = new Date(job.nextRunAt).toLocaleTimeString();
+                            if (diffSec >= 3600) {
+                              const h = Math.floor(diffSec / 3600);
+                              const m = Math.floor((diffSec % 3600) / 60);
+                              return `en ${h}h ${m}m (${timeStr})`;
+                            }
+                            if (diffSec >= 60) {
+                              const m = Math.floor(diffSec / 60);
+                              const s = diffSec % 60;
+                              return `en ${m}m ${s}s (${timeStr})`;
+                            }
+                            return `en ${diffSec}s (${timeStr})`;
+                          })()}
+                        </span>
+                      </div>
+                    )}
                     {job.lastMessage && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-slate-500 dark:text-slate-400">
@@ -3881,8 +4044,204 @@ docker run -d --name otter-agent --restart unless-stopped \\
                       </div>
                     )}
                   </div>
+
+                  {job.id === 'job-container-native-logs' && (
+                    <div className="space-y-3">
+                      <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-bold text-slate-800 dark:text-white">
+                            Fecha de inicio de extracción (opcional)
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Configura desde qué fecha extraer antes de activar. Si ya existen logs guardados en disco para un contenedor, solo se extraerá lo que falta.
+                          </p>
+                        </div>
+                        <div className="inline-flex flex-wrap items-center gap-2 shrink-0">
+                          <input
+                            type="date"
+                            value={nativeStartDate}
+                            onChange={(e) => setNativeStartDate(e.target.value)}
+                            title="Fecha de inicio para backfill histórico"
+                            className="rounded-lg border border-yellow-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await api.resetNativeLogCursors(nativeStartDate);
+                                toast.success(
+                                  nativeStartDate
+                                    ? `Fecha de inicio guardada: ${nativeStartDate} (solo extraerá lo faltante).`
+                                    : 'Configurado para extraer desde la creación de cada contenedor.'
+                                );
+                                await loadData();
+                              } catch (err) {
+                                setError(err.message);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-500 text-xs font-bold text-slate-900 cursor-pointer"
+                          >
+                            {nativeStartDate ? `Aplicar (${nativeStartDate})` : 'Desde creación'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-bold text-slate-800 dark:text-white">
+                            Retención de logs nativos
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {nativeHistoricalComplete
+                              ? 'Históricos completados al 100%. Puedes elegir Sin límite o Rotativo por días.'
+                              : 'El modo Rotativo por días se habilitará automáticamente cuando los logs históricos estén completados al 100%.'}
+                          </p>
+                        </div>
+                        <div className="inline-flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateNativeRetention('unlimited')}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                              nativeRetentionMode === 'unlimited'
+                                ? 'bg-yellow-400 text-slate-900'
+                                : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            Sin límite
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!nativeHistoricalComplete}
+                            onClick={() => handleUpdateNativeRetention('rotating')}
+                            title={
+                              nativeHistoricalComplete
+                                ? 'Activar rotación por días'
+                                : 'Disponible al completar históricos al 100%'
+                            }
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                              !nativeHistoricalComplete
+                                ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+                                : nativeRetentionMode === 'rotating'
+                                  ? 'bg-yellow-400 text-slate-900 cursor-pointer'
+                                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer'
+                            }`}
+                          >
+                            Rotativo por días
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {job.id === 'job-container-native-logs' && job.enabled && (
+                    <div className="rounded-xl border border-yellow-200 dark:border-slate-800 overflow-hidden">
+                      <div className="bg-yellow-50 dark:bg-slate-800/80 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-yellow-300">
+                            Estado de extracción por contenedor ({nativeCursors.length})
+                          </span>
+                          {job.nextRunAt && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-mono text-[11px] font-bold">
+                              Próxima ejecución: en{' '}
+                              {Math.max(
+                                0,
+                                Math.ceil((new Date(job.nextRunAt).getTime() - settingsTick) / 1000)
+                              )}
+                              s
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={loadData}
+                          title="Actualizar progreso"
+                          className="p-1 text-slate-500 dark:text-slate-400 hover:text-yellow-500 cursor-pointer"
+                        >
+                          <RefreshIcon className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      {nativeCursors.length === 0 ? (
+                        <p className="text-xs text-slate-400 text-center py-4">
+                          Aún no se ha ejecutado la primera extracción. Pulsa el botón de ejecutar para iniciar desde la creación de cada contenedor.
+                        </p>
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr className="border-b border-yellow-100 dark:border-slate-800 text-[11px] uppercase text-slate-500 dark:text-slate-400">
+                                <th className="px-3.5 py-2">Contenedor</th>
+                                <th className="px-3.5 py-2">Creado</th>
+                                <th className="px-3.5 py-2">Último log extraído</th>
+                                <th className="px-3.5 py-2">Ahora</th>
+                                <th className="px-3.5 py-2">Progreso histórico</th>
+                                <th className="px-3.5 py-2 text-right">Diferencia</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-yellow-100 dark:divide-slate-800 font-mono">
+                              {nativeCursors.map((cur) => (
+                                <tr
+                                  key={cur.containerName}
+                                  className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/40"
+                                >
+                                  <td className="px-3.5 py-2 font-sans font-bold text-slate-800 dark:text-white">
+                                    {cur.containerName}
+                                  </td>
+                                  <td className="px-3.5 py-2 text-slate-500 dark:text-slate-400">
+                                    {cur.createdIso
+                                      ? new Date(cur.createdIso).toLocaleString()
+                                      : '—'}
+                                  </td>
+                                  <td className="px-3.5 py-2 text-slate-600 dark:text-slate-300">
+                                    {cur.lastLogIso
+                                      ? new Date(cur.lastLogIso).toLocaleString()
+                                      : '—'}
+                                  </td>
+                                  <td className="px-3.5 py-2 text-slate-500 dark:text-slate-400">
+                                    {new Date(cur.nowIso).toLocaleString()}
+                                  </td>
+                                  <td className="px-3.5 py-2">
+                                    {cur.caughtUp || (cur.progressPercent ?? 0) >= 100 ? (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-sans font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30">
+                                        ✓ Consolidado
+                                      </span>
+                                    ) : (
+                                      <div className="flex items-center gap-2 min-w-[110px]">
+                                        <div className="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                                          <div
+                                            className="h-full rounded-full bg-yellow-400"
+                                            style={{ width: `${cur.progressPercent ?? 0}%` }}
+                                          />
+                                        </div>
+                                        <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 w-10 text-right">
+                                          {cur.progressPercent ?? 0}%
+                                        </span>
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="px-3.5 py-2 text-right">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-sans font-bold ${
+                                        cur.caughtUp
+                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                                          : 'bg-yellow-400/20 text-amber-700 dark:text-yellow-300'
+                                      }`}
+                                    >
+                                      {cur.lagLabel}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-              ))}
+                    ))}
+                  </div>
+                );
+              })}
             </section>
           ) : (
             <section className="space-y-4">
@@ -3945,6 +4304,80 @@ docker run -d --name otter-agent --restart unless-stopped \\
                   </div>
                 </div>
 
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'all', label: `Todos (${logFiles.length})` },
+                      ...Array.from(new Set(logFiles.map((f) => f.type)))
+                        .sort()
+                        .map((type) => ({
+                          id: type,
+                          label: `${
+                          type === 'stats'
+                            ? 'STATS (Contenedores)'
+                            : type === 'nativo'
+                              ? 'DOCKER LOG NATIVO'
+                              : type.toUpperCase()
+                        } (${logFiles.filter((f) => f.type === type).length})`
+                        }))
+                    ].map((pill) => (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setLogTypeFilter(pill.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                          logTypeFilter === pill.id
+                            ? 'bg-yellow-400 text-slate-900'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-yellow-100 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={loadData}
+                      title="Actualizar lista"
+                      className="ml-auto p-1.5 rounded-lg border border-yellow-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-yellow-500 cursor-pointer"
+                    >
+                      <RefreshIcon className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <div className="relative flex-1">
+                      <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={logSearch}
+                        onChange={(e) => setLogSearch(e.target.value)}
+                        placeholder="Filtrar por nombre de archivo, contenedor o fecha (YYYY-MM-DD)..."
+                        className="w-full rounded-xl border border-yellow-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-yellow-400"
+                      />
+                    </div>
+                    <div className="inline-flex items-center gap-1 shrink-0">
+                      {[
+                        { id: 'all', label: 'Todos' },
+                        { id: 'current', label: 'Actual (Hoy)' },
+                        { id: 'historical', label: 'Históricos' }
+                      ].map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setLogPeriodFilter(p.id)}
+                          className={`px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                            logPeriodFilter === p.id
+                              ? 'bg-yellow-400 text-slate-900'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-yellow-100 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="overflow-x-auto rounded-xl border border-yellow-100 dark:border-slate-800">
                   {logFiles.length === 0 ? (
                     <p className="text-slate-400 text-sm text-center py-6">
@@ -3962,10 +4395,54 @@ docker run -d --name otter-agent --restart unless-stopped \\
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-yellow-100 dark:divide-slate-800">
-                        {logFiles.map((file) => {
-                          const isExpanded = expandedLogFile.fileName === file.fileName;
-                          return (
-                            <React.Fragment key={file.fileName}>
+                        {(() => {
+                          const todayKey = new Date().toISOString().slice(0, 10);
+                          const q = logSearch.trim().toLowerCase();
+                          const filtered = logFiles.filter((f) => {
+                            if (logTypeFilter !== 'all' && f.type !== logTypeFilter) return false;
+                            const isCurrent = f.date === todayKey && !f.fileName.endsWith('.tar.gz');
+                            if (logPeriodFilter === 'current' && !isCurrent) return false;
+                            if (logPeriodFilter === 'historical' && isCurrent) return false;
+                            if (
+                              q &&
+                              !f.fileName.toLowerCase().includes(q) &&
+                              !f.date.includes(q) &&
+                              !f.type.toLowerCase().includes(q)
+                            ) {
+                              return false;
+                            }
+                            return true;
+                          });
+                          const sorted = [...filtered].sort(
+                            (a, b) =>
+                              a.type.localeCompare(b.type) ||
+                              b.date.localeCompare(a.date) ||
+                              a.fileName.localeCompare(b.fileName)
+                          );
+                          let lastGroup = '';
+                          return sorted.map((file) => {
+                            const isCurrentFile =
+                              file.date === todayKey && !file.fileName.endsWith('.tar.gz');
+                            const showGroupHeader = file.type !== lastGroup;
+                            lastGroup = file.type;
+                            const groupCount = sorted.filter((f) => f.type === file.type).length;
+                            const isExpanded = expandedLogFile.fileName === file.fileName;
+                            return (
+                              <React.Fragment key={file.fileName}>
+                                {showGroupHeader && (
+                                  <tr className="bg-slate-50 dark:bg-slate-800/90">
+                                    <td
+                                      colSpan={5}
+                                      className="px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-yellow-300"
+                                    >
+                                      {file.type === 'stats'
+                                        ? `STATS · conteiner_log/ (${groupCount})`
+                                        : file.type === 'nativo'
+                                          ? `DOCKER LOG NATIVO · docker_log_nativo/ (${groupCount})`
+                                          : `${file.type.toUpperCase()} (${groupCount})`}
+                                    </td>
+                                  </tr>
+                                )}
                               <tr className="hover:bg-yellow-50/40 dark:hover:bg-slate-800/40 transition">
                                 <td className="px-4 py-3">
                                   <span className="px-2.5 py-1 rounded-full text-xs font-bold uppercase bg-yellow-100 dark:bg-yellow-400/20 text-slate-900 dark:text-yellow-300">
@@ -3976,7 +4453,22 @@ docker run -d --name otter-agent --restart unless-stopped \\
                                   {file.fileName}
                                 </td>
                                 <td className="px-4 py-3 font-mono text-xs text-slate-600 dark:text-slate-300">
-                                  {file.date}
+                                  <div className="inline-flex items-center gap-2">
+                                    <span>{file.date}</span>
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-sans font-bold uppercase ${
+                                        isCurrentFile
+                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30'
+                                          : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                      }`}
+                                    >
+                                      {isCurrentFile
+                                        ? 'Actual'
+                                        : file.fileName.endsWith('.tar.gz')
+                                          ? 'Histórico · .tar.gz'
+                                          : 'Histórico'}
+                                    </span>
+                                  </div>
                                 </td>
                                 <td className="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">
                                   {file.sizeBytes >= 1024
@@ -4091,7 +4583,8 @@ docker run -d --name otter-agent --restart unless-stopped \\
                               )}
                             </React.Fragment>
                           );
-                        })}
+                        });
+                        })()}
                       </tbody>
                     </table>
                   )}

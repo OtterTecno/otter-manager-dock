@@ -251,6 +251,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload)
     }),
+  getNativeLogCursors: () => request('/api/logs/native-cursors'),
+  resetNativeLogCursors: (fromDate = '') =>
+    request('/api/logs/native-cursors/reset', {
+      method: 'POST',
+      body: JSON.stringify({ fromDate })
+    }),
+  updateNativeLogRetention: (mode) =>
+    request('/api/logs/native-retention', {
+      method: 'POST',
+      body: JSON.stringify({ mode })
+    }),
   getRemoteHosts: () => request('/api/remote-hosts'),
   createRemoteHost: (payload) =>
     request('/api/remote-hosts', {
