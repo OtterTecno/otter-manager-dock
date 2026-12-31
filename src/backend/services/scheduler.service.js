@@ -35,11 +35,11 @@ export class SchedulerService {
     this.loggers = loggers;
     this.logger = logger;
     this.onHostsChecked = onHostsChecked;
-    this.timers = new Map();
+    this.masterTimer = null;
+    this.jobsCache = new Map();
     this.nextRunAt = new Map();
     this.running = new Set();
     this.statsStreamClosers = [];
-    this.nativeCatchupTimer = null;
   }
 
   async listJobs() {
@@ -53,23 +53,82 @@ export class SchedulerService {
   async startAllEnabled() {
     const jobs = await this.jobRepository.findAll();
     for (const job of jobs) {
+      this.jobsCache.set(job.id, job);
       if (job.enabled) {
-        this.#scheduleTimer(job);
+        this.#registerJob(job);
       }
     }
+    this.#ensureMasterLoop();
   }
 
   stopAll() {
-    for (const timer of this.timers.values()) {
-      clearInterval(timer);
-      clearTimeout(timer);
+    if (this.masterTimer) {
+      clearInterval(this.masterTimer);
+      this.masterTimer = null;
     }
-    this.timers.clear();
+    this.nextRunAt.clear();
+    this.jobsCache.clear();
     this.#stopStatsStream();
-    if (this.nativeCatchupTimer) {
-      clearTimeout(this.nativeCatchupTimer);
-      this.nativeCatchupTimer = null;
+  }
+
+  #ensureMasterLoop() {
+    if (this.masterTimer) return;
+    // Single unified cron tick loop (checks all enabled jobs via conditions)
+    this.masterTimer = setInterval(() => {
+      const now = Date.now();
+      for (const job of this.jobsCache.values()) {
+        if (!job.enabled || job.id === CONTAINER_STATS_STREAM_JOB_ID) continue;
+        if (this.running.has(job.id)) continue;
+        const dueAt = this.nextRunAt.get(job.id);
+        if (!dueAt || now < dueAt) continue;
+
+        this.#computeNextRun(job);
+        this.runJobNow(job.id, 'schedule').catch((err) => {
+          this.logger?.error({ err, jobId: job.id }, 'Scheduled job execution failed');
+        });
+      }
+    }, 1000);
+    this.masterTimer.unref?.();
+  }
+
+  #computeNextRun(job) {
+    if (job.id === LOG_ROTATION_JOB_ID) {
+      const [hhStr, mmStr] = String(job.scheduleTime || '00:00').split(':');
+      const targetH = Number.isInteger(Number(hhStr)) ? Number(hhStr) : 0;
+      const targetM = Number.isInteger(Number(mmStr)) ? Number(mmStr) : 0;
+      const now = new Date();
+      const nextRun = new Date(now);
+      nextRun.setHours(targetH, targetM, 0, 0);
+      if (nextRun.getTime() <= now.getTime()) {
+        nextRun.setDate(nextRun.getDate() + 1);
+      }
+      this.nextRunAt.set(job.id, nextRun.getTime());
+      return;
     }
+
+    const intervalMs = Math.max(1, Number(job.intervalSeconds || 30)) * 1000;
+    this.nextRunAt.set(job.id, Date.now() + intervalMs);
+  }
+
+  #registerJob(job) {
+    this.jobsCache.set(job.id, job);
+    if (!job.enabled) {
+      this.#clearJob(job.id);
+      return;
+    }
+    if (job.id === CONTAINER_STATS_STREAM_JOB_ID) {
+      this.#startStatsStream(job).catch(() => {});
+      return;
+    }
+    this.#computeNextRun(job);
+    this.#ensureMasterLoop();
+  }
+
+  #clearJob(jobId) {
+    if (jobId === CONTAINER_STATS_STREAM_JOB_ID) {
+      this.#stopStatsStream();
+    }
+    this.nextRunAt.delete(jobId);
   }
 
   #stopStatsStream() {
@@ -133,86 +192,6 @@ export class SchedulerService {
     }
   }
 
-  #clearTimer(jobId) {
-    if (jobId === CONTAINER_STATS_STREAM_JOB_ID) {
-      this.#stopStatsStream();
-    }
-    this.nextRunAt.delete(jobId);
-    const existing = this.timers.get(jobId);
-    if (existing) {
-      clearInterval(existing);
-      clearTimeout(existing);
-      this.timers.delete(jobId);
-    }
-  }
-
-  #scheduleMidnightTimer(job) {
-    this.#clearTimer(job.id);
-    if (!job.enabled) return;
-
-    const [hhStr, mmStr] = String(job.scheduleTime || '00:00').split(':');
-    const targetH = Number.isInteger(Number(hhStr)) ? Number(hhStr) : 0;
-    const targetM = Number.isInteger(Number(mmStr)) ? Number(mmStr) : 0;
-
-    const now = new Date();
-    const nextRun = new Date(now);
-    nextRun.setHours(targetH, targetM, 0, 0);
-    if (nextRun.getTime() <= now.getTime()) {
-      nextRun.setDate(nextRun.getDate() + 1);
-    }
-    const delayMs = Math.max(1000, nextRun.getTime() - now.getTime());
-    this.nextRunAt.set(job.id, Date.now() + delayMs);
-
-    const timer = setTimeout(() => {
-      this.runJobNow(job.id, 'schedule')
-        .catch((err) => {
-          this.logger?.error({ err, jobId: job.id }, 'Midnight log rotation job failed');
-        })
-        .finally(async () => {
-          const latest = await this.jobRepository.findById(job.id);
-          if (latest?.enabled) {
-            this.#scheduleMidnightTimer(latest);
-          }
-        });
-    }, delayMs);
-
-    if (typeof timer.unref === 'function') {
-      timer.unref();
-    }
-
-    this.timers.set(job.id, timer);
-  }
-
-  #scheduleTimer(job) {
-    this.#clearTimer(job.id);
-    if (!job.enabled) return;
-
-    if (job.id === LOG_ROTATION_JOB_ID) {
-      this.#scheduleMidnightTimer(job);
-      return;
-    }
-
-    if (job.id === CONTAINER_STATS_STREAM_JOB_ID) {
-      this.#startStatsStream(job).catch(() => {});
-      return;
-    }
-
-    const intervalMs = Math.max(1, Number(job.intervalSeconds || 30)) * 1000;
-    this.nextRunAt.set(job.id, Date.now() + intervalMs);
-    const timer = setInterval(() => {
-      this.nextRunAt.set(job.id, Date.now() + intervalMs);
-      this.runJobNow(job.id, 'schedule').catch((err) => {
-        this.logger?.error({ err, jobId: job.id }, 'Scheduled job execution failed');
-      });
-    }, intervalMs);
-
-    if (typeof timer.unref === 'function') {
-      timer.unref();
-    }
-
-    this.timers.set(job.id, timer);
-  }
-
   async updateJob(id, { enabled, intervalSeconds, scheduleTime }) {
     const updated = await this.jobRepository.updateConfig(id, {
       enabled,
@@ -222,9 +201,10 @@ export class SchedulerService {
     if (!updated) return null;
 
     if (updated.enabled) {
-      this.#scheduleTimer(updated);
+      this.#registerJob(updated);
     } else {
-      this.#clearTimer(updated.id);
+      this.jobsCache.set(updated.id, updated);
+      this.#clearJob(updated.id);
     }
 
     return updated;
@@ -307,13 +287,7 @@ export class SchedulerService {
           trigger
         });
         if (needsCatchup && updated?.enabled) {
-          if (this.nativeCatchupTimer) clearTimeout(this.nativeCatchupTimer);
           this.nextRunAt.set(CONTAINER_NATIVE_LOGS_JOB_ID, Date.now() + 20000);
-          this.nativeCatchupTimer = setTimeout(() => {
-            this.nativeCatchupTimer = null;
-            this.runJobNow(CONTAINER_NATIVE_LOGS_JOB_ID, 'catchup').catch(() => {});
-          }, 20000);
-          this.nativeCatchupTimer.unref?.();
         }
         if (this.onHostsChecked) {
           Promise.resolve(this.onHostsChecked()).catch(() => {});
