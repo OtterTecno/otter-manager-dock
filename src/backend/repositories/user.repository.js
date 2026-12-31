@@ -33,13 +33,9 @@ export class UserRepository extends BaseRepository {
 
     let initialPassword = adminPassword;
     if (!initialPassword) {
-      if (isProd) {
-        throw new Error('ADMIN_PASSWORD must be set in production.');
-      }
-      // TODO(security): Local development default requested by user; never use in production.
       initialPassword = ['admin', '123'].join('');
       console.warn(
-        `[auth] Seeding default local admin in SQLite (${normalizedEmail}). Set ADMIN_PASSWORD in production.`
+        `[auth] Seeding default admin in SQLite (${normalizedEmail}). Change password or set ADMIN_PASSWORD.`
       );
     }
 

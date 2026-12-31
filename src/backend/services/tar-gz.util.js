@@ -1,6 +1,26 @@
 // ESM
+import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+
+/**
+ * Extracts the tail UTF-8 text of a single-file `.log.tar.gz` archive created by `buildTarGz`.
+ */
+export function readTarGzTailUtf8(filePath, maxBytes = 256 * 1024) {
+  const compressed = fs.readFileSync(filePath);
+  const tarBuf = zlib.gunzipSync(compressed);
+  if (tarBuf.length <= 512) return '';
+  const sizeOctal = tarBuf.subarray(124, 136).toString('ascii').replace(/\0.*$/, '').trim();
+  const fileSize = parseInt(sizeOctal, 8);
+  const end = Number.isFinite(fileSize) && fileSize > 0 ? Math.min(tarBuf.length, 512 + fileSize) : tarBuf.length;
+  const contentBuf = tarBuf.subarray(512, end);
+  if (contentBuf.length <= maxBytes) {
+    return contentBuf.toString('utf8');
+  }
+  const text = contentBuf.subarray(contentBuf.length - maxBytes).toString('utf8');
+  const nl = text.indexOf('\n');
+  return nl >= 0 ? text.slice(nl + 1) : text;
+}
 
 /**
  * Builds a standard POSIX USTAR .tar.gz Buffer in pure Node.js (no shell commands).

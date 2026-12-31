@@ -29,4 +29,4 @@ COPY src/backend ./src/backend
 RUN chown -R node:node /app
 USER node
 EXPOSE 4001
-CMD ["npm", "start"]
+CMD ["node", "src/backend/server.js"]

@@ -1,7 +1,7 @@
 // ESM
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildTarGz } from './tar-gz.util.js';
+import { buildTarGz, readTarGzTailUtf8 } from './tar-gz.util.js';
 import { readTailUtf8 } from './file-tail.util.js';
 
 const PREFIX_PATTERN = /^[a-z0-9-]+$/;
@@ -233,7 +233,9 @@ export class DailyFileLogger {
     }
 
     const safeLimit = Math.min(Math.max(1, Number(limit) || 200), 500);
-    const raw = fs.readFileSync(fullPath, 'utf8');
+    const raw = safeName.endsWith('.tar.gz')
+      ? readTarGzTailUtf8(fullPath, 256 * 1024)
+      : readTailUtf8(fullPath, 256 * 1024);
     const lines = raw.trim().split('\n').filter(Boolean).reverse();
     const entries = [];
 

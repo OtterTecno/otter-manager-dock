@@ -2,14 +2,15 @@
 import crypto from 'node:crypto';
 import { config } from '../config/env.js';
 
-export const SESSION_COOKIE_NAME = config.isProd ? '__Host-otter_session' : 'otter_session';
+const cookieSecure = process.env.COOKIE_SECURE === 'true';
+export const SESSION_COOKIE_NAME = cookieSecure ? '__Host-otter_session' : 'otter_session';
 
 export function buildCookieOptions(maxAgeMs) {
   return {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: config.isProd,
+    secure: cookieSecure,
     maxAge: Math.floor(maxAgeMs / 1000)
   };
 }

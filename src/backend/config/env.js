@@ -8,10 +8,7 @@ function resolveSecret(envKey) {
   if (value && value.length >= 16) {
     return value;
   }
-  if (isProd) {
-    throw new Error(`Missing required production environment variable: ${envKey}`);
-  }
-  console.warn(`[security] ${envKey} not set. Generating ephemeral secret (instance-isolated).`);
+  console.warn(`[security] ${envKey} not set. Generating random secret for this instance.`);
   return crypto.randomBytes(32).toString('hex');
 }
 

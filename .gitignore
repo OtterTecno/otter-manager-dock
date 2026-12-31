@@ -3,6 +3,10 @@ dist/
 config/db/*.sqlite*
 config/log/*.jsonl
 config/log/*.log
+config/log/*.tar.gz
+config/log/conteiner_log/
+config/log/docker_log_nativo/
 .env
 *.log
+*.tar.gz
 .DS_Store

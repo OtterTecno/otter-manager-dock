@@ -51,6 +51,17 @@ export class SchedulerService {
   }
 
   async startAllEnabled() {
+    // Immediately compress any leftover past-day plain .log files so only today's logs stay uncompressed
+    for (const l of this.loggers) {
+      if (typeof l.compressPastLogs === 'function') {
+        try {
+          l.compressPastLogs();
+        } catch {
+          // ignore startup compression errors
+        }
+      }
+    }
+
     const jobs = await this.jobRepository.findAll();
     for (const job of jobs) {
       this.jobsCache.set(job.id, job);
@@ -408,6 +419,13 @@ export class SchedulerService {
           // Skip transient container log errors
         }
       }
+    }
+
+    // Immediately compress any past-day native logs so only today's active file stays in plain text
+    try {
+      this.containerNativeLogService?.compressPastLogs();
+    } catch {
+      // ignore
     }
 
     const suffix = needsCatchup ? ' (catch-up automático en 20s)' : ' (al día)';

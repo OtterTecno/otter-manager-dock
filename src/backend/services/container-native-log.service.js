@@ -1,7 +1,7 @@
 // ESM
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildTarGz } from './tar-gz.util.js';
+import { buildTarGz, readTarGzTailUtf8 } from './tar-gz.util.js';
 import { readTailUtf8 } from './file-tail.util.js';
 
 const ANY_NATIVE_LOG_PATTERN = /^docker-log-nativo-([a-zA-Z0-9._-]+)-(\d{4}-\d{2}-\d{2})\.log(\.tar\.gz)?$/;
@@ -365,12 +365,14 @@ export class ContainerNativeLogService {
 
   readFile(fileName, { limit = 200 } = {}) {
     const safeName = path.basename(String(fileName || ''));
-    if (!PLAIN_NATIVE_LOG_PATTERN.test(safeName)) return null;
+    if (!ANY_NATIVE_LOG_PATTERN.test(safeName)) return null;
     const fullPath = path.resolve(this.logDir, safeName);
     if (!fullPath.startsWith(this.logDir + path.sep) || !fs.existsSync(fullPath)) {
       return null;
     }
-    const raw = readTailUtf8(fullPath, 256 * 1024);
+    const raw = safeName.endsWith('.tar.gz')
+      ? readTarGzTailUtf8(fullPath, 256 * 1024)
+      : readTailUtf8(fullPath, 256 * 1024);
     const lines = raw.split('\n').filter(Boolean);
     const parsed = [];
     for (const line of lines) {
