@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildTarGz } from './tar-gz.util.js';
+import { readTailUtf8 } from './file-tail.util.js';
 
 const PREFIX_PATTERN = /^[a-z0-9-]+$/;
 
@@ -50,6 +51,7 @@ export class DailyFileLogger {
     this.getRetentionDaysFn = getRetentionDays || (() => 7);
     this.filePattern = new RegExp(`^${prefix}-(\\d{4}-\\d{2}-\\d{2})\\.log(\\.tar\\.gz)?$`);
     this.plainLogPattern = new RegExp(`^${prefix}-(\\d{4}-\\d{2}-\\d{2})\\.log$`);
+    this.lastPruneAt = 0;
 
     if (!fs.existsSync(this.logDir)) {
       fs.mkdirSync(this.logDir, { recursive: true });
@@ -91,7 +93,11 @@ export class DailyFileLogger {
 
     const filePath = this.getDailyFilePath();
     fs.appendFileSync(filePath, `${JSON.stringify(entry)}\n`, 'utf8');
-    this.pruneOldLogs();
+    const nowMs = Date.now();
+    if (nowMs - this.lastPruneAt > 3600000) {
+      this.lastPruneAt = nowMs;
+      this.pruneOldLogs();
+    }
     return entry;
   }
 
@@ -176,7 +182,7 @@ export class DailyFileLogger {
       const fullPath = path.resolve(this.logDir, file);
       if (!fullPath.startsWith(this.logDir + path.sep)) continue;
 
-      const raw = fs.readFileSync(fullPath, 'utf8');
+      const raw = readTailUtf8(fullPath, 256 * 1024);
       const lines = raw.trim().split('\n').filter(Boolean).reverse();
       for (const line of lines) {
         if (entries.length >= safeLimit) break;

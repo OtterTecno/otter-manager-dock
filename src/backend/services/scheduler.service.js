@@ -382,6 +382,28 @@ export class SchedulerService {
 
           if (sinceUnix >= nowUnix) continue;
 
+          // Fast-forward immediately past any full past days that already have a log file on disk
+          const todayDay = new Date(nowUnix * 1000).toISOString().slice(0, 10);
+          while (nowUnix - sinceUnix > 86400) {
+            const sliceDay = new Date(sinceUnix * 1000).toISOString().slice(0, 10);
+            if (sliceDay >= todayDay || !this.containerNativeLogService?.hasDayFile(c.name, sliceDay)) {
+              break;
+            }
+            sinceUnix = Math.min(nowUnix, sinceUnix + 86400);
+          }
+
+          if (sinceUnix >= nowUnix) {
+            this.containerNativeLogService?.setCursor(
+              c.name,
+              c.id,
+              nowUnix,
+              baselineUnix || c.createdUnix || 0,
+              c.createdUnix || 0
+            );
+            processedContainers += 1;
+            continue;
+          }
+
           // Adaptive catch-up window: 1 day/tick when >1d behind, 1 hour/tick when >1h behind, normal window when near real-time
           const lagSec = nowUnix - sinceUnix;
           const stepSec = lagSec > 86400 ? 86400 : lagSec > 3600 ? 3600 : windowSec;
@@ -405,7 +427,7 @@ export class SchedulerService {
             lines
           }) || 0;
 
-          this.containerNativeLogService?.setCursor(c.name, c.id, untilUnix, baselineUnix || c.createdUnix || 0);
+          this.containerNativeLogService?.setCursor(c.name, c.id, untilUnix, baselineUnix || c.createdUnix || 0, c.createdUnix || 0);
           totalLines += written;
           processedContainers += 1;
         } catch {

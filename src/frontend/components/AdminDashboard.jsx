@@ -288,13 +288,13 @@ export function AdminDashboard({ user }) {
       if (activeHost && activeHost.status === 'connected') {
         try {
           const [cRes, imgRes, dfRes, netRes] = await Promise.all([
-            api.getHostContainers(activeHost.id, { status: statusFilter, search }),
-            api.getHostImages(activeHost.id, { search: imageSearch }).catch(() => ({
+            api.getHostContainers(activeHost.id, { status: statusFilter }),
+            api.getHostImages(activeHost.id).catch(() => ({
               data: [],
               stats: { total: 0, inUse: 0, unused: 0, totalSizeLabel: '0 MB' }
             })),
             api.getHostSystemDf(activeHost.id).catch(() => ({ data: null })),
-            api.getHostNetworks(activeHost.id, { search: networkSearch }).catch(() => ({
+            api.getHostNetworks(activeHost.id).catch(() => ({
               data: [],
               stats: { total: 0, inUse: 0, unused: 0 }
             }))
@@ -340,7 +340,49 @@ export function AdminDashboard({ user }) {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, search, imageSearch, networkSearch, selectedHostId]);
+  }, [statusFilter, selectedHostId]);
+
+  useEffect(() => {
+    if (!selectedHostId) return undefined;
+    const tId = window.setTimeout(() => {
+      api
+        .getHostContainers(selectedHostId, { status: statusFilter, search })
+        .then((cRes) => {
+          setContainers(cRes.data || []);
+          setStats((prev) => ({ ...prev, ...(cRes.stats || { total: 0, running: 0, stopped: 0 }) }));
+        })
+        .catch(() => {});
+    }, 350);
+    return () => window.clearTimeout(tId);
+  }, [search, statusFilter, selectedHostId]);
+
+  useEffect(() => {
+    if (!selectedHostId) return undefined;
+    const tId = window.setTimeout(() => {
+      api
+        .getHostImages(selectedHostId, { search: imageSearch })
+        .then((imgRes) => {
+          setImages(imgRes.data || []);
+          setImageStats(imgRes.stats || { total: 0, inUse: 0, unused: 0, totalSizeLabel: '0 MB' });
+        })
+        .catch(() => {});
+    }, 350);
+    return () => window.clearTimeout(tId);
+  }, [imageSearch, selectedHostId]);
+
+  useEffect(() => {
+    if (!selectedHostId) return undefined;
+    const tId = window.setTimeout(() => {
+      api
+        .getHostNetworks(selectedHostId, { search: networkSearch })
+        .then((netRes) => {
+          setNetworks(netRes.data || []);
+          setNetworkStats(netRes.stats || { total: 0, inUse: 0, unused: 0 });
+        })
+        .catch(() => {});
+    }, 350);
+    return () => window.clearTimeout(tId);
+  }, [networkSearch, selectedHostId]);
 
   useEffect(() => {
     loadData();
@@ -4170,8 +4212,8 @@ docker run -d --name otter-agent --restart unless-stopped \\
                             <thead>
                               <tr className="border-b border-yellow-100 dark:border-slate-800 text-[11px] uppercase text-slate-500 dark:text-slate-400">
                                 <th className="px-3.5 py-2">Contenedor</th>
-                                <th className="px-3.5 py-2">Creado</th>
-                                <th className="px-3.5 py-2">Último log extraído</th>
+                                <th className="px-3.5 py-2">Creación</th>
+                                <th className="px-3.5 py-2">Desde (Log)</th>
                                 <th className="px-3.5 py-2">Ahora</th>
                                 <th className="px-3.5 py-2">Progreso histórico</th>
                                 <th className="px-3.5 py-2 text-right">Diferencia</th>
@@ -4187,13 +4229,13 @@ docker run -d --name otter-agent --restart unless-stopped \\
                                     {cur.containerName}
                                   </td>
                                   <td className="px-3.5 py-2 text-slate-500 dark:text-slate-400">
-                                    {cur.createdIso
-                                      ? new Date(cur.createdIso).toLocaleString()
+                                    {cur.containerCreatedIso
+                                      ? new Date(cur.containerCreatedIso).toLocaleString()
                                       : '—'}
                                   </td>
-                                  <td className="px-3.5 py-2 text-slate-600 dark:text-slate-300">
-                                    {cur.lastLogIso
-                                      ? new Date(cur.lastLogIso).toLocaleString()
+                                  <td className="px-3.5 py-2 text-slate-500 dark:text-slate-400">
+                                    {cur.createdIso
+                                      ? new Date(cur.createdIso).toLocaleString()
                                       : '—'}
                                   </td>
                                   <td className="px-3.5 py-2 text-slate-500 dark:text-slate-400">

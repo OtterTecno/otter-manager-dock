@@ -63,7 +63,7 @@ export async function buildApp() {
   });
 
   await fastify.register(rateLimit, {
-    max: 120,
+    max: 600,
     timeWindow: '1 minute'
   });
 

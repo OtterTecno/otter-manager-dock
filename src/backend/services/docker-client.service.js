@@ -21,7 +21,10 @@ function formatPorts(ports = []) {
   return Array.from(unique).join(', ') || '—';
 }
 
-export function dockerRequest(hostRecord, { method = 'GET', path, body = null, timeoutMs = 4000 }) {
+export function dockerRequest(
+  hostRecord,
+  { method = 'GET', path, body = null, timeoutMs = 4000, maxResponseBytes = 8 * 1024 * 1024 }
+) {
   return new Promise((resolve, reject) => {
     const protocol = hostRecord.protocol;
     if (protocol !== 'unix' && protocol !== 'tcp') {
@@ -43,12 +46,23 @@ export function dockerRequest(hostRecord, { method = 'GET', path, body = null, t
         : { hostname: hostRecord.host, port: hostRecord.port || 2375, path, method, headers };
 
     const req = http.request(requestOptions, (res) => {
-      let resBody = '';
-      res.setEncoding('utf8');
+      const chunks = [];
+      let totalBytes = 0;
+      let truncated = false;
       res.on('data', (chunk) => {
-        resBody += chunk;
+        if (truncated) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        if (totalBytes + buf.length > maxResponseBytes) {
+          const allowed = Math.max(0, maxResponseBytes - totalBytes);
+          if (allowed > 0) chunks.push(buf.subarray(0, allowed));
+          truncated = true;
+          return;
+        }
+        chunks.push(buf);
+        totalBytes += buf.length;
       });
       res.on('end', () => {
+        const resBody = Buffer.concat(chunks).toString('utf8');
         if (res.statusCode < 200 || res.statusCode >= 300) {
           let detail = `Docker Engine respondió con estado ${res.statusCode}`;
           try {

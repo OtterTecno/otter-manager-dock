@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildTarGz } from './tar-gz.util.js';
+import { readTailUtf8 } from './file-tail.util.js';
 
 const ANY_NATIVE_LOG_PATTERN = /^docker-log-nativo-([a-zA-Z0-9._-]+)-(\d{4}-\d{2}-\d{2})\.log(\.tar\.gz)?$/;
 const PLAIN_NATIVE_LOG_PATTERN = /^docker-log-nativo-([a-zA-Z0-9._-]+)-(\d{4}-\d{2}-\d{2})\.log$/;
@@ -68,6 +69,11 @@ export class ContainerNativeLogService {
     if (!cols.some((c) => c.name === 'created_unix')) {
       this.db.exec('ALTER TABLE container_log_cursors ADD COLUMN created_unix INTEGER DEFAULT 0');
     }
+    if (!cols.some((c) => c.name === 'container_created_unix')) {
+      this.db.exec(
+        'ALTER TABLE container_log_cursors ADD COLUMN container_created_unix INTEGER DEFAULT 0'
+      );
+    }
   }
 
   getRetentionMode() {
@@ -103,7 +109,7 @@ export class ContainerNativeLogService {
       if (safeName.endsWith('.log')) {
         try {
           const fullPath = path.resolve(this.logDir, safeName);
-          const raw = fs.readFileSync(fullPath, 'utf8').trim();
+          const raw = readTailUtf8(fullPath, 8192).trim();
           if (raw) {
             const lastLine = raw.slice(raw.lastIndexOf('\n') + 1);
             const parsed = JSON.parse(lastLine);
@@ -158,44 +164,77 @@ export class ContainerNativeLogService {
     return row ? Number(row.last_log_unix) : null;
   }
 
-  setCursor(containerName, containerId, lastLogUnix, createdUnix = 0) {
+  setCursor(containerName, containerId, lastLogUnix, startUnix = 0, containerCreatedUnix = 0) {
     const safeName = sanitizeContainerName(containerName);
     const now = new Date().toISOString();
     this.db
       .prepare(
-        `INSERT INTO container_log_cursors (container_name, container_id, last_log_unix, created_unix, updated_at)
-         VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO container_log_cursors (container_name, container_id, last_log_unix, created_unix, container_created_unix, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(container_name) DO UPDATE SET
            container_id = excluded.container_id,
            last_log_unix = excluded.last_log_unix,
            created_unix = CASE WHEN excluded.created_unix > 0 THEN excluded.created_unix ELSE container_log_cursors.created_unix END,
+           container_created_unix = CASE WHEN excluded.container_created_unix > 0 THEN excluded.container_created_unix ELSE container_log_cursors.container_created_unix END,
            updated_at = excluded.updated_at`
       )
       .run(
         safeName,
         String(containerId || '').slice(0, 12),
         Math.floor(lastLogUnix),
-        Math.floor(createdUnix || 0),
+        Math.floor(startUnix || 0),
+        Math.floor(containerCreatedUnix || 0),
         now
       );
+  }
+
+  hasDayFile(containerName, dateKey) {
+    if (!fs.existsSync(this.logDir)) return false;
+    const safeContainer = sanitizeContainerName(containerName);
+    const plain = path.resolve(this.logDir, `docker-log-nativo-${safeContainer}-${dateKey}.log`);
+    const gz = path.resolve(this.logDir, `docker-log-nativo-${safeContainer}-${dateKey}.log.tar.gz`);
+    return fs.existsSync(plain) || fs.existsSync(gz);
   }
 
   resetCursors(fromDate = '') {
     if (fromDate && typeof fromDate === 'string') {
       const parsed = Date.parse(fromDate.includes('T') ? fromDate : `${fromDate}T00:00:00.000Z`);
       if (!Number.isNaN(parsed) && parsed > 0) {
-        this.settingsRepository?.set('native_logs_start_from_unix', String(Math.floor(parsed / 1000)));
+        const fromUnix = Math.floor(parsed / 1000);
+        const prevStart = this.getStartFromUnix();
+        this.settingsRepository?.set('native_logs_start_from_unix', String(fromUnix));
+        const nowIso = new Date().toISOString();
+        if (prevStart === 0 || fromUnix < prevStart) {
+          // Earlier date chosen: rewind cursor to fromUnix so missing days are backfilled (existing day files are skipped)
+          this.db
+            .prepare(
+              `UPDATE container_log_cursors
+               SET last_log_unix = ?,
+                   created_unix = ?,
+                   updated_at = ?`
+            )
+            .run(fromUnix, fromUnix, nowIso);
+        } else {
+          // Later date chosen: only advance containers still behind fromUnix
+          this.db
+            .prepare(
+              `UPDATE container_log_cursors
+               SET last_log_unix = CASE WHEN last_log_unix < ? THEN ? ELSE last_log_unix END,
+                   created_unix = CASE WHEN created_unix < ? THEN ? ELSE created_unix END,
+                   updated_at = ?`
+            )
+            .run(fromUnix, fromUnix, fromUnix, fromUnix, nowIso);
+        }
+        return;
       }
-    } else {
-      this.settingsRepository?.set('native_logs_start_from_unix', '0');
     }
-    this.db.prepare('DELETE FROM container_log_cursors').run();
+    this.settingsRepository?.set('native_logs_start_from_unix', '0');
   }
 
   listCursors() {
     const rows = this.db
       .prepare(
-        'SELECT container_name, container_id, last_log_unix, created_unix, updated_at FROM container_log_cursors ORDER BY container_name ASC'
+        'SELECT container_name, container_id, last_log_unix, created_unix, container_created_unix, updated_at FROM container_log_cursors ORDER BY container_name ASC'
       )
       .all();
     const nowUnix = Math.floor(Date.now() / 1000);
@@ -203,7 +242,8 @@ export class ContainerNativeLogService {
 
     return rows.map((r) => {
       const lastUnix = Number(r.last_log_unix || 0);
-      const createdUnix = Number(r.created_unix || 0);
+      const startUnix = Number(r.created_unix || 0);
+      const containerCreatedUnix = Number(r.container_created_unix || 0);
       const lagSeconds = Math.max(0, nowUnix - lastUnix);
       let lagLabel = 'Al día';
       const totalDays = Math.floor(lagSeconds / 86400);
@@ -233,8 +273,8 @@ export class ContainerNativeLogService {
       }
 
       let progressPercent = 100;
-      if (createdUnix > 0 && nowUnix > createdUnix) {
-        const rawPct = ((lastUnix - createdUnix) / (nowUnix - createdUnix)) * 100;
+      if (startUnix > 0 && nowUnix > startUnix) {
+        const rawPct = ((lastUnix - startUnix) / (nowUnix - startUnix)) * 100;
         progressPercent = Number(Math.max(0, Math.min(100, rawPct)).toFixed(1));
       } else if (lagSeconds > 60) {
         progressPercent = 0;
@@ -243,8 +283,11 @@ export class ContainerNativeLogService {
       return {
         containerName: r.container_name,
         containerId: r.container_id,
-        createdUnix,
-        createdIso: createdUnix > 0 ? new Date(createdUnix * 1000).toISOString() : null,
+        containerCreatedUnix,
+        containerCreatedIso:
+          containerCreatedUnix > 0 ? new Date(containerCreatedUnix * 1000).toISOString() : null,
+        createdUnix: startUnix,
+        createdIso: startUnix > 0 ? new Date(startUnix * 1000).toISOString() : null,
         lastLogUnix: lastUnix,
         lastLogIso: lastUnix > 0 ? new Date(lastUnix * 1000).toISOString() : null,
         nowIso,
@@ -327,7 +370,7 @@ export class ContainerNativeLogService {
     if (!fullPath.startsWith(this.logDir + path.sep) || !fs.existsSync(fullPath)) {
       return null;
     }
-    const raw = fs.readFileSync(fullPath, 'utf8');
+    const raw = readTailUtf8(fullPath, 256 * 1024);
     const lines = raw.split('\n').filter(Boolean);
     const parsed = [];
     for (const line of lines) {

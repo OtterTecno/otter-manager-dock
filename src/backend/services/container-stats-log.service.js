@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildTarGz } from './tar-gz.util.js';
+import { readTailUtf8 } from './file-tail.util.js';
 
 const ANY_CONTAINER_LOG_PATTERN = /^([a-zA-Z0-9._-]+)-(\d{4}-\d{2}-\d{2})\.log(\.tar\.gz)?$/;
 const PLAIN_CONTAINER_LOG_PATTERN = /^([a-zA-Z0-9._-]+)-(\d{4}-\d{2}-\d{2})\.log$/;
@@ -98,6 +99,11 @@ export class ContainerStatsLogService {
     const netKb = Number(stats.networkTotalKb || 0);
 
     const cacheKey = `${safeContainer}:${dateKey}`;
+    if (this.lastMetricsByContainer.size > 200) {
+      for (const k of this.lastMetricsByContainer.keys()) {
+        if (!k.endsWith(`:${dateKey}`)) this.lastMetricsByContainer.delete(k);
+      }
+    }
     const prev = this.lastMetricsByContainer.get(cacheKey);
     if (prev) {
       const tol = this.getTolerances();
@@ -171,7 +177,7 @@ export class ContainerStatsLogService {
     if (!fullPath.startsWith(this.logDir + path.sep) || !fs.existsSync(fullPath)) {
       return null;
     }
-    const raw = fs.readFileSync(fullPath, 'utf8');
+    const raw = readTailUtf8(fullPath, 256 * 1024);
     const lines = raw.split('\n').filter(Boolean);
     const parsed = [];
     for (const line of lines) {
